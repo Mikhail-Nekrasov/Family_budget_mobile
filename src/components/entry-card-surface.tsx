@@ -1,22 +1,23 @@
+import { useThemeColors } from '@/hooks/use-theme-colors';
 import { BlurView } from 'expo-blur';
 import { LinearGradient } from 'expo-linear-gradient';
-import { StyleSheet, View, useColorScheme } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 
 export function EntryCardSurface() {
-  const dark = useColorScheme() === 'dark';
-  const top = dark ? 'rgba(255,255,255,0.45)' : 'rgba(255,255,255,0.95)';
-  const left = dark ? 'rgba(255,255,255,0.25)' : 'rgba(255,255,255,0.75)';
-  const shadow = dark ? 'rgba(255,255,255,0.12)' : 'rgba(54,91,188,0.18)';
+  const colors = useThemeColors();
+  const top = colors.glassEdgeTop;
+  const left = colors.glassEdgeLeft;
+  const shadow = colors.glassEdgeShadow;
 
   return (
     <>
       <BlurView intensity={15} tint="default" pointerEvents="none" style={[StyleSheet.absoluteFill, styles.blur]} />
       <View pointerEvents="none" style={[
         StyleSheet.absoluteFill,
-        { backgroundColor: dark ? 'rgba(100,140,220,0.12)' : 'rgba(100,140,220,0.08)' },
+        { backgroundColor: colors.glassTint },
       ]} />
       <LinearGradient
-        colors={[dark ? 'rgba(255,255,255,0.18)' : 'rgba(255,255,255,0.65)', 'rgba(255,255,255,0)']}
+        colors={[colors.glassHighlight, 'rgba(255,255,255,0)']}
         start={{ x: 0, y: 0 }}
         end={{ x: 1, y: 1 }}
         pointerEvents="none"

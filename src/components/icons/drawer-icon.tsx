@@ -1,7 +1,7 @@
 import type { ColorValue } from 'react-native';
 import Svg, { Circle, G, Path, Rect, Text as SvgText } from 'react-native-svg';
 
-type DrawerIconName = 'home' | 'accounts' | 'categories' | 'exchange' | 'analytics' | 'settings';
+type DrawerIconName = 'home' | 'accounts' | 'categories' | 'exchange' | 'analytics' | 'groups' | 'settings';
 
 type DrawerIconProps = {
   name: DrawerIconName;
@@ -43,6 +43,7 @@ export function DrawerIcon({ name, color: tint }: DrawerIconProps) {
               <Path d="M10 3a9 9 0 1 0 11 11H10ZM14 2v8h8a9 9 0 0 0-8-8Z" />
             </>
           )}
+          {name === 'groups' && <Path d="M3 20v-2a5 5 0 0 1 5-5h3a5 5 0 0 1 5 5v2m1-7h1a4 4 0 0 1 4 4v3M13 8a3.5 3.5 0 1 1-7 0 3.5 3.5 0 0 1 7 0Zm3-3a3 3 0 1 1 0 6" />}
           {name === 'settings' && (
             <>
               <Path d="m9 3-.5 2-1.8 1-2-.5-2 3.5 1.5 1.5v3L2.7 15l2 3.5 2-.5 1.8 1 .5 2h4l.5-2 1.8-1 2 .5 2-3.5-1.5-1.5v-3L19.3 9l-2-3.5-2 .5-1.8-1-.5-2Z" />

@@ -36,6 +36,6 @@ export function formatExchangeRate(
   targetCurrencyCode: string,
   locale: string,
 ): string {
-  const value = new Intl.NumberFormat(locale, { maximumSignificantDigits: 8 }).format(rate);
+  const value = new Intl.NumberFormat(locale, { maximumSignificantDigits: 4 }).format(rate);
   return `1 ${getCurrencySymbol(sourceCurrencyCode)} = ${value} ${getCurrencySymbol(targetCurrencyCode)}`;
 }

@@ -5,6 +5,9 @@ export type Entry = {
   serverId: number | null;
   serverVersion: number | null;
   title: string;
+  sharedScope?: { groupId: number; shareId: number; accountId?: number; categoryDefaultKey?: string | null };
+  createdByUserId?: number | null;
+  createdByUsername?: string | null;
   type: EntryType;
   amountMinor: number;
   dateTime: string;

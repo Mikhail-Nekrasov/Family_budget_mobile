@@ -71,6 +71,12 @@ export function createBudgetUploadScheduler(
       requested = true;
       schedule(CHANGE_DELAY_MS);
     },
+    retryNow() {
+      if (stopped || disposed) return;
+      clearTimer();
+      requested = true;
+      schedule(0);
+    },
     resume() {
       if (disposed || !stopped) return;
       stopped = false;

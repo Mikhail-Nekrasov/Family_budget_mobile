@@ -1,0 +1,30 @@
+export const GROUP_ICON_PATHS = {
+  groups: "M3 20v-2a4 4 0 0 1 4-4h5a4 4 0 0 1 4 4v2m1-6a4 4 0 0 1 4 4v2M13 8a3.5 3.5 0 1 1-7 0 3.5 3.5 0 0 1 7 0Zm3-3a3 3 0 1 1 0 6",
+  team: "M7 21v-3a4 4 0 0 1 4-4h2a4 4 0 0 1 4 4v3M2 19v-2a3 3 0 0 1 3-3m14 0a3 3 0 0 1 3 3v2M15 8a3 3 0 1 1-6 0 3 3 0 0 1 6 0ZM6 7a2 2 0 1 0 0 4m12-4a2 2 0 1 1 0 4",
+  home: "M2 11l10-8 10 8M5 10v11h14V10m-9 11v-7h4v7M17 7V4h3v6",
+  neighbors: "M2 21V10l5-4 5 4v11m0 0V7l5-4 5 4v14H2m3-1v-5h4v5m6-9h4m-4 4h4",
+  connection: "m9 15 6-6m-2-2 2-2a4 4 0 0 1 6 6l-3 3a4 4 0 0 1-5 1m-2 2-2 2a4 4 0 0 1-6-6l3-3a4 4 0 0 1 5-1",
+  flag: "M4 21V4m0 1c5-5 10 5 16 0v10c-6 5-11-5-16 0",
+  shield: "M12 2l8 3v6c0 5-3 8-8 11-5-3-8-6-8-11V5z m-3 9 2 2 4-4",
+  heart: "M12 21 3 12a5 5 0 0 1 9-5 5 5 0 0 1 9 5Z",
+  gift: "M3 9h18v4H3zm2 4v8h14v-8M12 9v12m0-12c-8 0-7-7-3-5 2 1 3 5 3 5Zm0 0c8 0 7-7 3-5-2 1-3 5-3 5Z",
+  suitcase: "M5 8h14a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-9a2 2 0 0 1 2-2Zm4 0V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v3m-8 0v13m10-13v13",
+  mountains: "m2 20 7-13 5 8 3-6 5 11H2Zm4-8 3 2 3-2",
+  tent: "m2 20 10-16 10 16H2Zm6 0 4-8 4 8m-4-8V4",
+  compass: "M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0Zm-6-4-2 6-6 2 2-6 6-2Z",
+  airplane: "m2 11 20-8-7 18-4-7-9-3Zm9 3 11-11",
+  music: "M9 17V6l11-3v11m-11-4 11-3M9 17a3 2 0 1 1-6 0 3 2 0 0 1 6 0Zm11-3a3 2 0 1 1-6 0 3 2 0 0 1 6 0Z",
+  books: "M12 5v16m0-15C8 3 5 3 2 4v15c4-1 7 0 10 2 3-2 6-3 10-2V4c-3-1-6-1-10 2Z",
+  garden: "M12 21v-8m0 2C5 15 3 11 3 6c5 0 9 2 9 9Zm0-3c0-6 4-9 9-9 0 5-3 9-9 9Z",
+  restaurant: "M4 3v6a3 3 0 0 0 6 0V3m-3 0v18m13 0V3c-3 1-5 5-5 9h5",
+  pets: "M7 15c2-3 3-4 5-4 2 0 3 1 5 4 3 3 0 6-2 5l-3-1-3 1c-2 1-5-2-2-5ZM6 10a2 2 0 1 1-4 0 2 2 0 0 1 4 0Zm5-5a2 2 0 1 1-4 0 2 2 0 0 1 4 0Zm6 0a2 2 0 1 1-4 0 2 2 0 0 1 4 0Zm5 5a2 2 0 1 1-4 0 2 2 0 0 1 4 0Z",
+  project: "M3 7h7l2 2h9v12H3zm0 0V4h7l2 2h9v3",
+  target: "M21 12a9 9 0 1 1-9-9m5 9a5 5 0 1 1-5-5m0 5 8-8m-4 0h4v4",
+  coffee: "M4 10h13v6a4 4 0 0 1-4 4H8a4 4 0 0 1-4-4v-6Zm13 1h2a2.5 2.5 0 0 1 0 5h-2M8 7c-2-2 2-2 0-5m5 5c-2-2 2-2 0-5",
+  basketball: "M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0ZM3 12h18M12 3v18M6 5.3c5 4 5 9.4 0 13.4m12-13.4c-5 4-5 9.4 0 13.4",
+  cinema: "M4 10h16v10H4V10Zm0 0L3 6l16-4 1 4L4 10Zm3-5 3 3m3-4 3 3m-6 6 5 2.5-5 2.5v-5",
+  register: "M5 4h14l3 13v4H2v-4L5 4Zm2 3h10v3H7V7Zm0 6h2m2 0h2m2 0h2M2 17h20m-12 2h4",
+} as const;
+
+export type GroupIconKey = keyof typeof GROUP_ICON_PATHS;
+export const GROUP_ICON_KEYS = Object.keys(GROUP_ICON_PATHS) as GroupIconKey[];

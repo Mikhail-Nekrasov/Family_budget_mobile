@@ -1,11 +1,11 @@
+import { FormScreen } from '@/components/form-screen';
+import { useThemeColors } from '@/hooks/use-theme-colors';
 import { useState } from 'react';
 import {
-  Modal,
   ScrollView,
   StyleSheet,
   Text,
   View,
-  useColorScheme
 } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 
@@ -31,12 +31,9 @@ export function RateFilters({
   currency, onCurrencyChange, date, historical, onDateChange, onHistoricalChange,
 }: Props) {
   const { translations, locale } = useLanguage();
-  const dark = useColorScheme() === 'dark';
+  const colors = useThemeColors();
   const [dateVisible, setDateVisible] = useState(false);
   const [draft, setDraft] = useState(date);
-  const palette = dark
-    ? { background: '#111722', text: '#F0F3FA' }
-    : { background: '#F5F6F9', text: '#192238' };
   const dateLabel = formatCalendarDate(date, locale);
 
   return (
@@ -44,20 +41,20 @@ export function RateFilters({
       <ScreenTabs
         style={styles.tabs}
         options={[
-          { value: 'current', label: translations.ratesCurrent },
-          { value: 'historical', label: translations.ratesHistorical },
+          { value: 'current', label: translations.exchangeRates.ratesCurrent },
+          { value: 'historical', label: translations.exchangeRates.ratesHistorical },
         ]}
         value={historical ? 'historical' : 'current'}
         onChange={(value) => onHistoricalChange(value === 'historical')}
       />
       <CurrencyPickerButton
-        label={translations.ratesBaseCurrency}
+        label={translations.exchangeRates.ratesBaseCurrency}
         currency={currency}
         onCurrencyChange={onCurrencyChange}
       />
       {historical && (
         <AppButton
-          title={`${translations.entryDate}: ${dateLabel}`}
+          title={`${translations.entries.entryDate}: ${dateLabel}`}
           keepTitleCentered
           rightIcon="calendar"
           nativeGlass
@@ -67,26 +64,23 @@ export function RateFilters({
           }}
         />
       )}
-      <Modal
+      <FormScreen
         visible={dateVisible}
-        animationType="slide"
-        presentationStyle="fullScreen"
-        backdropColor={palette.background}
-        onRequestClose={() => setDateVisible(false)}
+        onBack={() => setDateVisible(false)}
       >
         {dateVisible && (
-          <SafeAreaProvider style={[styles.screen, { backgroundColor: palette.background }]}>
+          <SafeAreaProvider style={[styles.screen, { backgroundColor: colors.background }]}>
             <ScreenBackground>
               <SafeAreaView style={styles.screen}>
                 <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
-                  <Text style={[styles.title, { color: palette.text }]}>
-                    {translations.entryDate}
+                  <Text style={[styles.title, { color: colors.textPrimary }]}>
+                    {translations.entries.entryDate}
                   </Text>
                   <AppCalendar value={draft} onChange={setDraft} />
                 </ScrollView>
                 <View style={styles.actions}>
                   <AppButton
-                    title={translations.select}
+                    title={translations.common.select}
                     keepTitleCentered
                     rightIcon="check"
                     nativeGlass
@@ -96,7 +90,7 @@ export function RateFilters({
                     }}
                   />
                   <AppButton
-                    title={translations.cancel}
+                    title={translations.common.cancel}
                     keepTitleCentered
                     rightIcon="cancel"
                     nativeGlass
@@ -107,7 +101,7 @@ export function RateFilters({
             </ScreenBackground>
           </SafeAreaProvider>
         )}
-      </Modal>
+      </FormScreen>
     </>
   );
 }

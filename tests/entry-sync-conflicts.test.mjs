@@ -10,6 +10,9 @@ import { test } from 'node:test';
 registerHooks({
   resolve(specifier, context, nextResolve) {
     if (specifier === 'expo-crypto') return nextResolve('node:crypto', context);
+    if (specifier === '@react-native-async-storage/async-storage') {
+      return nextResolve('data:text/javascript,export default {getItem: async () => null}', context);
+    }
     if (specifier === 'expo/fetch') {
       const mock = 'export function fetch(url, options) { return globalThis.testEntryFetch(url, options); }';
       return nextResolve('data:text/javascript,' + encodeURIComponent(mock), context);
@@ -117,6 +120,106 @@ async function readConflict(database) {
   assert.equal(conflicts.length, 1);
   return conflicts[0];
 }
+
+test('bulk access retains the previous choice for mixed accounts and follows a unanimous change', async () => {
+  const { reconcileBulkShareSettings } = await import('../src/services/personal-account-sharing.ts');
+  const previous = { granted: true, showBalance: true, revealHistory: false };
+  const shared = { granted: true, showBalance: false, revealHistory: true };
+  const privateAccount = { granted: false, showBalance: true, revealHistory: false };
+  assert.deepEqual(reconcileBulkShareSettings(previous, [shared, privateAccount]), { ...shared, granted: true });
+  assert.deepEqual(reconcileBulkShareSettings(shared, [privateAccount, privateAccount]), { ...shared, granted: false });
+  assert.deepEqual(reconcileBulkShareSettings(previous, [previous, shared]), previous);
+});
+
+test('new entries offer only foreign accounts with creation rights in active groups', async () => {
+  const { listWritableSharedEntryAccounts } = await import('../src/services/group-snapshot-cache.ts');
+  const account = (id, fields = {}) => ({ account: { id, accountId: id, ownerId: 2, active: true, ...fields } });
+  const group = (id, mode, shares) => ({
+    source: { group: { id, mode } }, snapshot: { shares },
+    options: Object.fromEntries(shares.map(({ account }) => [account.id, {
+      permissions: { ownOperations: account.id !== 2, otherOperations: true },
+      categories: [{ type: 'EXPENSE' }],
+    }])),
+  });
+  const cache = { groups: [
+    group(11, 'ACTIVE', [account(1), account(2), account(3, { active: false }), account(4, { ownerId: 1 })]),
+    group(12, 'ARCHIVED', [account(5)]),
+  ] };
+  assert.deepEqual(listWritableSharedEntryAccounts(cache, '1', 'EXPENSE').map(({ account }) => account.id), [1]);
+  assert.deepEqual(listWritableSharedEntryAccounts(cache, '1', 'INCOME'), []);
+});
+
+test('group cache keeps a reachable membership offline and purges removed memberships after refresh', async (t) => {
+  const { database } = await createFixture(t);
+  const { readGroupCache, syncGroupCache } = await import('../src/services/group-snapshot-cache.ts');
+  let memberships = [1, 2];
+  globalThis.testEntryFetch = (url) => {
+    const path = new URL(url).pathname;
+    if (path === '/api/groups/sync-memberships') {
+      return Response.json(memberships.map((id) => ({
+        group: { id, name: `Group ${id}`, mode: 'ACTIVE' },
+        showInPersonalBudget: true, selectedInSummary: true,
+      })));
+    }
+    const groupId = Number(path.split('/')[3]);
+    if (path.endsWith('/budget-snapshot')) {
+      return Response.json({
+        accounts: [], categories: [], shares: [], entries: [{ title: `Cached entry ${groupId}` }],
+      });
+    }
+    return Response.json([]);
+  };
+
+  assert.equal(await syncGroupCache(database, '1', {}), true);
+  assert.deepEqual((await readGroupCache(database)).groups.map(({ snapshot }) => snapshot.entries[0].title),
+    ['Cached entry 1', 'Cached entry 2']);
+
+  const fetchGroup = globalThis.testEntryFetch;
+  globalThis.testEntryFetch = () => { throw new Error('Offline'); };
+  await assert.rejects(syncGroupCache(database, '1', {}));
+  assert.equal((await readGroupCache(database)).groups.length, 2);
+
+  memberships = [2];
+  globalThis.testEntryFetch = fetchGroup;
+  assert.equal(await syncGroupCache(database, '1', {}), true);
+  assert.deepEqual((await readGroupCache(database)).groups.map(({ source }) => source.group.id), [2]);
+});
+
+test('summary selections take effect from the cache before the server confirms them', async (t) => {
+  const { database } = await createFixture(t);
+  const { previewGroupSummarySelection, readGroupCache, writeGroupSummaryPreference } =
+    await import('../src/services/group-snapshot-cache.ts');
+  const group = { source: { group: { id: 8 }, selectedInSummary: false }, snapshot: { entries: [{ title: 'Cached' }] } };
+  await database.runAsync('INSERT INTO group_snapshot_cache (id, payload) VALUES (1, ?)', JSON.stringify({ groups: [group] }));
+  const selected = async () => (await readGroupCache(database)).groups[0].source.selectedInSummary;
+
+  const rejected = previewGroupSummarySelection(database, new Map([[8, true]]));
+  assert.equal(await selected(), true);
+  rejected();
+  assert.equal(await selected(), false);
+
+  const accepted = previewGroupSummarySelection(database, new Map([[8, true]]));
+  await writeGroupSummaryPreference(database, 8, 'selectedInSummary', true);
+  accepted();
+  assert.equal(await selected(), true);
+  assert.deepEqual((await readGroupCache(database)).groups[0].snapshot, group.snapshot);
+});
+
+test('budget changes notify both chart subscribers and the upload scheduler only after a committed edit', async (t) => {
+  const { database, first, input } = await createFixture(t);
+  const { subscribeToBudgetMutations } = await import('../src/database/budget-mutation.ts');
+  let chartRefreshes = 0;
+  let uploadWakeups = 0;
+  const unsubscribe = subscribeToBudgetMutations(database, () => { chartRefreshes++; });
+  subscribeToBudgetMutations(database, () => { uploadWakeups++; });
+  await getEntryBySyncId(database, first.syncId);
+  assert.deepEqual([chartRefreshes, uploadWakeups], [0, 0]);
+  await updateEntry(database, first.syncId, { ...input, amountMinor: 3_000 });
+  assert.deepEqual([chartRefreshes, uploadWakeups], [1, 1]);
+  unsubscribe();
+  await updateEntry(database, first.syncId, { ...input, amountMinor: 3_100 });
+  assert.deepEqual([chartRefreshes, uploadWakeups], [1, 2]);
+});
 
 for (const choice of ['local', 'server']) {
   test(`multiple local edits versus a server edit — keep ${choice}`, async (t) => {
@@ -332,6 +435,35 @@ test('a delta restores the authoritative balance even at an already accepted acc
   };
   assert.equal(await downloadProfileBudgetChanges(database, {}), true);
   assert.equal(balance(), 5_000);
+  assert.equal((await getAccountBySyncId(database, account.syncId)).openingBalanceMinor, 10_000);
+});
+
+test('a shared personal account updates its balance and advances the personal download cursor', async (t) => {
+  const { database, sqlite, account, first, remote, balance } = await createFixture(t);
+  const cursor = randomUUID();
+  const downloadId = randomUUID();
+  sqlite.prepare('UPDATE sync_state SET initial_sync_complete = 1, download_cursor = ?').run(cursor);
+  sqlite.exec('UPDATE accounts SET server_id = 1, server_version = 1');
+  const items = [
+    { entityType: 'ACCOUNT', data: {
+      id: 1, syncId: account.syncId, version: 1, name: account.name, description: null,
+      currencyCode: 'EUR', iconKey: 'cash', archivedAt: null, shared: true, amount: 50,
+    } },
+    { entityType: 'ENTRY', data: { ...remote, syncId: first.syncId, amount: 40 } },
+  ];
+  globalThis.testEntryFetch = (url) => {
+    if (url.endsWith('/sync/downloads')) return Response.json({ downloadId, itemCount: items.length, mode: 'DELTA' });
+    if (url.endsWith('/complete')) return new Response(null, { status: 204 });
+    return Response.json({
+      downloadId, mode: 'DELTA', nextAfter: null, nextCursor: downloadId,
+      items: items.map((item, index) => ({
+        ...item, syncId: item.data.syncId, action: 'UPSERT', position: index + 1,
+      })),
+    });
+  };
+  assert.equal(await downloadProfileBudgetChanges(database, {}), true);
+  assert.equal(balance(), 5_000);
+  assert.equal(sqlite.prepare('SELECT download_cursor AS cursor FROM sync_state').get().cursor, downloadId);
   assert.equal((await getAccountBySyncId(database, account.syncId)).openingBalanceMinor, 10_000);
 });
 
@@ -844,4 +976,36 @@ test('category order synchronizes within its income or expense group', async (t)
   await syncBudgetPreferences(database, {});
   assert.deepEqual((await getCategories(database, 'EXPENSE')).map(({ syncId }) => syncId), [category.syncId, custom.syncId]);
   assert.deepEqual((await getCategories(database, 'INCOME')).map(({ syncId }) => syncId), [income.syncId]);
+});
+
+test('recovers a stored personal edit rejected for an open shared account and retries the same timed request', async (t) => {
+  const { database, first, input, pending } = await createFixture(t);
+  await updateEntry(database, first.syncId, { ...input, amountMinor: 3_000 });
+  const queued = await claimNextSyncCommand(database);
+  const timedPath = queued.request.path.replace('/api/sync/', '/api/sync/timed/');
+  const calls = [];
+  globalThis.testEntryFetch = (url, { method, body }) => {
+    calls.push({ path: new URL(url).pathname, method, body });
+    if (calls.length === 1) {
+      return Response.json({
+        message: 'Shared accounts require the online API; queued personal commands are not allowed',
+      }, { status: 409 });
+    }
+    if (calls.length === 2) throw new Error('Response lost');
+    return Response.json({ id: 1, syncId: first.syncId, version: 1 });
+  };
+
+  await assert.rejects(uploadBudgetChanges(database, {}, () => true));
+  assert.equal(pending(), 1);
+  assert.equal(calls[0].body, queued.request.body);
+  assert.equal(calls[1].path, timedPath);
+  assert.equal(calls[1].method, 'PUT');
+  assert.deepEqual(JSON.parse(calls[1].body), {
+    mutation: JSON.parse(queued.request.body),
+    eventTime: { createdAt: null, occurredAt: queued.createdAt },
+  });
+  assert.equal(await uploadBudgetChanges(database, {}, () => true), 'complete');
+  assert.deepEqual(calls[2], calls[1]);
+  assert.equal(pending(), 0);
+  assert.equal((await getEntryBySyncId(database, first.syncId)).amountMinor, 3_000);
 });

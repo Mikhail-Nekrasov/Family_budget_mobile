@@ -29,7 +29,8 @@ export async function sendWithDependencyRecovery(
       const { entityType, syncId, restoreToken, needsCategoryDetails } = object(data.dependency);
       if ((entityType !== 'ACCOUNT' && entityType !== 'CATEGORY')
           || typeof syncId !== 'string' || typeof restoreToken !== 'string') throw error;
-      const original = object(JSON.parse(body));
+      const request = object(JSON.parse(body));
+      const original = path.startsWith('/api/sync/timed/') ? object(request.mutation) : request;
       const references = entityType === 'CATEGORY' ? [original.categorySyncId]
         : [original.accountSyncId, original.fromAccountSyncId, original.toAccountSyncId];
       const key = `${entityType}:${syncId}`;

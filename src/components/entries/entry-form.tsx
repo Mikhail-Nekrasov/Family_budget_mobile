@@ -1,3 +1,15 @@
+import { AccountForm } from '@/components/accounts/account-form';
+import { FormScreen } from '@/components/form-screen';
+import { useBudgetSyncStatus } from '@/hooks/use-budget-download-revision';
+import { listWritableSharedEntryAccounts, readGroupCache, readGroupEntryOptions } from '@/services/group-snapshot-cache';
+import type { OperationPermissions } from '@/api/api-groups';
+import { DEFAULT_CATEGORIES } from '@/constants/default-categories';
+import { randomUUID } from 'expo-crypto';
+import { ApiError } from '@/api/api-error';
+import { deleteSharedEntry, saveSharedEntry, type SharedCategoryChoice, type ShareEntryScope } from '@/api/api-shared-entries';
+import { useBudgetAuth } from '@/components/budget-auth';
+import { summaryBounds } from '@/services/group-summary-data';
+import { useThemeColors } from '@/hooks/use-theme-colors';
 import { FormHeader } from '@/components/form-header';
 import { useSQLiteContext } from 'expo-sqlite';
 import { type ComponentRef, useEffect, useRef, useState } from 'react';
@@ -11,7 +23,6 @@ import {
   StyleSheet,
   Text,
   TextInput,
-  useColorScheme,
   useWindowDimensions,
   View
 } from 'react-native';
@@ -55,18 +66,31 @@ import {
   playCompletionFeedback,
   playSelectionFeedback
 } from '@/utils/haptic-feedback';
-import { parseAmountToMinor } from '@/utils/money';
+import { currencyFractionDigits, parseAmountToMinor } from '@/utils/money';
 import { deleteAmountGrouping, formatAmountInput, initialAmountCaret, stripAmountGrouping } from '@/utils/format-amount-input';
 import { rankByRecentUsage } from '@/utils/rank-by-recent-usage';
 
-
-type EntryFormProps = {
+export type EntryFormProps = {
   type: EntryType;
   entry?: Entry;
   initialDate?: Date;
+  shared?: ShareEntryScope & { account: Account; accountId?: number };
+  onSavingChange?: (saving: boolean) => void;
   onSaved: () => void;
   onCancel: () => void;
 };
+
+type SharedChoice = NonNullable<EntryFormProps['shared']> & { categories: Category[] };
+
+function sharedCategories(choices: readonly SharedCategoryChoice[], type: EntryType): Category[] {
+  return choices.filter((choice) => choice.type === type).map((choice) => ({
+    syncId: choice.syncId ?? `default:${choice.defaultKey}`,
+    serverId: choice.categoryId, serverVersion: null, name: choice.name, type, defaultKey: choice.defaultKey,
+    nameOverrides: {}, sortOrder: 0, iconColor: choice.color ?? null,
+    iconKey: choice.iconKey ?? DEFAULT_CATEGORIES.find(({ key }) => key === choice.defaultKey)?.iconKey
+      ?? getOtherCategoryIconKey(type),
+  }));
+}
 
 type LoadStatus = 'loading' | 'ready' | 'error';
 
@@ -74,15 +98,24 @@ export function EntryForm({
   type,
   entry,
   initialDate,
+  shared,
+  onSavingChange,
   onSaved,
   onCancel,
 }: EntryFormProps) {
   const bottomInset = useSafeAreaInsets().bottom;
   const database = useSQLiteContext();
+  const { refresh } = useBudgetSyncStatus();
+  const { user, needsSignIn, withBudgetSession } = useBudgetAuth();
+  const userId = needsSignIn ? undefined : user?.userId;
+  const [newSharedId] = useState(randomUUID);
+  const commands = useRef(new Map<string, string>());
   const { translations, locale, language } = useLanguage();
-  const dark = useColorScheme() === 'dark';
+  const colors = useThemeColors();
 
   const [customTitle, setCustomTitle] = useState<string | null>(entry?.title ?? null);
+  const [accountFormVisible, setAccountFormVisible] = useState(false);
+  const [accountOptionsRevision, setAccountOptionsRevision] = useState(0);
   const [calculatorVisible, setCalculatorVisible] = useState(false);
   const { width: screenWidth } = useWindowDimensions();
   const [amount, setAmount] = useState('');
@@ -117,7 +150,13 @@ export function EntryForm({
     return now;
   });
 
+  const [permissions, setPermissions] = useState<OperationPermissions>();
+  const ownEntry = entry === undefined || (entry.createdByUserId != null && String(entry.createdByUserId) === userId);
+  const readOnly = shared !== undefined && !(ownEntry ? permissions?.ownOperations : permissions?.otherOperations);
+
   const [accounts, setAccounts] = useState<Account[]>([]);
+  const [sharedChoices, setSharedChoices] = useState<SharedChoice[]>([]);
+  const [personalCategories, setPersonalCategories] = useState<Category[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
   const [categoryPreviewIds, setCategoryPreviewIds] = useState<string[]>([]);
 
@@ -140,40 +179,45 @@ export function EntryForm({
   const saving = pendingAction !== null;
   const savingRef = useRef(false);
 
-  const palette = dark
-    ? {
-        card: '#1C2432',
-        text: '#F0F3FA',
-        muted: '#A8B3C5',
-        border: '#333F52',
-        error: '#FF8A80',
-      }
-    : {
-        card: '#FFFFFF',
-        text: '#192238',
-        muted: '#6C7890',
-        border: '#E0E5EE',
-        error: '#C62828',
-      };
-
   useEffect(() => {
     let active = true;
 
     async function loadOptions() {
       try {
+        const options = shared ? await readGroupEntryOptions(database, shared.groupId, shared.shareId) : undefined;
         const [
           loadedAccounts,
           loadedCategories,
           recentUsage,
           originalAccount,
         ] = await Promise.all([
-          getAccounts(database),
-          getCategories(database, type),
-          getRecentEntryUsage(database, type),
-          entry
+          shared ? Promise.resolve([shared.account]) : getAccounts(database),
+          shared ? Promise.resolve(sharedCategories(options?.categories ?? [], type)) : getCategories(database, type),
+          shared ? Promise.resolve([]) : getRecentEntryUsage(database, type),
+          shared ? Promise.resolve(shared.account) : entry
             ? getAccountBySyncId(database, entry.accountSyncId)
             : Promise.resolve(null),
         ]);
+
+        const available = !entry && !shared && userId ? await readGroupCache(database).catch(() => undefined) : undefined;
+        const choices = new Map<string, SharedChoice>();
+        const localIds = new Set(loadedAccounts.map(({ syncId }) => syncId));
+        for (const { groupId, account, categories } of userId ? listWritableSharedEntryAccounts(available, userId, type) : []) {
+          if (localIds.has(account.accountSyncId) || choices.has(account.accountSyncId)) continue;
+          choices.set(account.accountSyncId, {
+            groupId, shareId: account.id, accountId: account.accountId ?? undefined,
+            categories: sharedCategories(categories, type),
+            account: {
+              syncId: account.accountSyncId, serverId: account.accountId, serverVersion: null,
+              name: account.name, currencyCode: account.currencyCode, iconKey: account.iconKey ?? 'cash',
+              iconColor: account.color ?? null, ownerId: account.ownerId, ownerUsername: account.ownerUsername,
+              balanceVisible: account.balanceVisible && account.balance != null,
+              balanceMinor: account.balanceVisible && account.balance != null
+                ? parseAmountToMinor(String(account.balance), currencyFractionDigits(account.currencyCode)) ?? 0 : 0,
+              archivedAt: null, description: null, isHidden: 0, openingBalanceMinor: 0,
+            },
+          });
+        }
 
         if (!active) {
           return;
@@ -204,15 +248,21 @@ export function EntryForm({
           (category) => category.syncId,
         );
 
-        setAccounts(rankedAccounts);
-        setCategories(rankedCategories);
+        setPermissions(options?.permissions);
+        const foreign = [...choices.values()];
+        const firstChoice = rankedAccounts.length === 0 ? foreign[0] : undefined;
+        const initialCategories = firstChoice?.categories ?? rankedCategories;
+        setSharedChoices(foreign);
+        setAccounts([...rankedAccounts, ...foreign.map(({ account }) => account)]);
+        setPersonalCategories(rankedCategories);
+        setCategories(initialCategories);
         setCategoryPreviewIds(getCategoryPreviewIds(
-          rankedCategories,
+          initialCategories,
           recentUsage[0]?.categorySyncId,
         ));
 
         setAccountSyncId(
-          entry?.accountSyncId ?? rankedAccounts[0]?.syncId ?? null,
+          entry?.accountSyncId ?? rankedAccounts[0]?.syncId ?? firstChoice?.account.syncId ?? null,
         );
 
         if (entry && originalAccount) {
@@ -230,7 +280,9 @@ export function EntryForm({
         }
 
         setCategorySyncId(
-          entry?.categorySyncId ?? rankedCategories[0]?.syncId ?? null,
+          shared && entry?.sharedScope?.categoryDefaultKey
+            ? `default:${entry.sharedScope.categoryDefaultKey}`
+            : entry?.categorySyncId ?? initialCategories[0]?.syncId ?? null,
         );
 
         setStatus('ready');
@@ -248,8 +300,12 @@ export function EntryForm({
     return () => {
       active = false;
     };
-  }, [database, type, entry]);
+  // Creating an account is the only nested form action that reloads these options.
+  }, [database, type, entry, shared, accountOptionsRevision, userId]);
 
+  const activeShare = shared ?? sharedChoices.find(({ account }) => account.syncId === accountSyncId);
+  const foreignOwner = activeShare?.account.ownerUsername && String(activeShare.account.ownerId) !== userId
+    ? activeShare.account.ownerUsername : undefined;
   const selectedAccount = accounts.find(
     (account) => account.syncId === accountSyncId,
   );
@@ -257,6 +313,7 @@ export function EntryForm({
   const selectedCategory = categories.find((category) => category.syncId === categorySyncId);
   const title = customTitle ?? (selectedCategory ? getCategoryName(selectedCategory, language) : '');
 
+  const needsAccount = status === 'ready' && !entry && !shared && accounts.length === 0;
   const optionsAvailable =
     status === 'ready' &&
     accounts.length > 0 &&
@@ -265,13 +322,14 @@ export function EntryForm({
   const inputStyle = [
     styles.input,
     {
-      color: palette.text,
-      backgroundColor: palette.card,
-      borderColor: palette.border,
+      color: colors.textPrimary,
+      backgroundColor: colors.surface,
+      borderColor: colors.border,
     },
   ];
 
   function acceptCreatedCategory(category: Category) {
+    setPersonalCategories((current) => [...current.filter((item) => item.syncId !== category.syncId), category]);
     setCategories((current) => {
       const withoutDuplicate = current.filter(
         (item) => item.syncId !== category.syncId,
@@ -284,20 +342,31 @@ export function EntryForm({
     clearError('category');
   }
 
+  function commandId(payload: string) {
+    const id = commands.current.get(payload) ?? randomUUID();
+    commands.current.set(payload, id);
+    return id;
+  }
+
+  function sharedError(error: unknown, fallback: string) {
+    return activeShare && error instanceof ApiError && error.status === 403
+      ? translations.sharing.permissionError : fallback;
+  }
+
   async function saveEntry() {
-    if (savingRef.current) {
+    if (savingRef.current || readOnly) {
       return;
     }
 
     if (!selectedAccount) {
-      showFormError(translations.entryOptionsRequired);
+      showFormError(translations.entries.entryOptionsRequired);
       return;
     }
 
     if (!categorySyncId) {
       showFieldError(
         'category',
-        translations.entryCategoryRequired,
+        translations.categories.entryCategoryRequired,
       );
       return;
     }
@@ -316,7 +385,7 @@ export function EntryForm({
     if (fractionDigits === 0 && hasNonZeroFraction) {
       showFieldError(
         'amount',
-        translations.currencyWholeAmountRequired,
+        translations.common.currencyWholeAmountRequired,
         amountRef,
       );
       return;
@@ -334,7 +403,7 @@ export function EntryForm({
     if (amountMinor === null || amountMinor <= 0) {
       showFieldError(
         'amount',
-        translations.entryAmountInvalid,
+        translations.entries.entryAmountInvalid,
         amountRef,
       );
       return;
@@ -343,7 +412,7 @@ export function EntryForm({
     if (title.trim().length === 0) {
       showFieldError(
         'title',
-        translations.entryTitleRequired,
+        translations.entries.entryTitleRequired,
         titleRef,
       );
       return;
@@ -352,13 +421,14 @@ export function EntryForm({
     if (!isEntryDateAllowed(dateTime)) {
       showFieldError(
         'date',
-        translations.entryDateInvalid(MIN_PERIOD_YEAR),
+        translations.entries.entryDateInvalid(MIN_PERIOD_YEAR),
       );
       return;
     }
 
     savingRef.current = true;
     setPendingAction('save');
+    onSavingChange?.(true);
 
     try {
       const input = {
@@ -371,7 +441,20 @@ export function EntryForm({
         categorySyncId,
       };
 
-      if (entry) {
+      if (activeShare) {
+        const category = categories.find((option) => option.syncId === categorySyncId);
+        if (!userId || !category) throw new Error('Shared account options unavailable');
+        const digits = String(amountMinor).padStart(fractionDigits + 1, '0');
+        const payload = {
+          syncId: entry?.syncId ?? newSharedId, expectedVersion: entry?.serverVersion ?? null,
+          title: title.trim(), type,
+          amount: fractionDigits === 0 ? digits : `${digits.slice(0, -fractionDigits)}.${digits.slice(-fractionDigits)}`,
+          dateTime: summaryBounds({ from: dateTime }).from!,
+          description, categoryId: category.defaultKey ? null : category.serverId, defaultKey: category.defaultKey,
+        };
+        await withBudgetSession(userId, (headers) => saveSharedEntry(activeShare, entry?.syncId,
+          commandId(JSON.stringify([activeShare.groupId, activeShare.shareId, payload])), payload, headers));
+      } else if (entry) {
         await updateEntry(database, entry.syncId, input);
       } else {
         await createEntry(database, input);
@@ -379,49 +462,61 @@ export function EntryForm({
     } catch (error) {
       console.warn('Failed to save entry', error);
 
-      showFormError(translations.saveEntryError);
+      showFormError(sharedError(error, translations.entries.saveEntryError));
       return;
     } finally {
       savingRef.current = false;
       setPendingAction(null);
+      onSavingChange?.(false);
     }
 
+    if (activeShare) refresh();
     playCompletionFeedback();
     onSaved();
   }
 
   async function removeEntry() {
-    if (!entry || savingRef.current) {
+    if (!entry || savingRef.current || readOnly) {
       return;
     }
 
     savingRef.current = true;
     setPendingAction('delete');
+    onSavingChange?.(true);
 
     try {
-      await deleteEntry(database, entry.syncId);
+      if (shared) {
+        const version = entry.serverVersion;
+        if (!userId || version == null) throw new Error('Shared entry version unavailable');
+        await withBudgetSession(userId, (headers) => deleteSharedEntry(shared, entry.syncId, version,
+          commandId(`delete:${version}`), headers));
+      } else {
+        await deleteEntry(database, entry.syncId);
+      }
     } catch (error) {
       console.warn('Failed to delete entry', error);
-      showFormError(translations.deleteEntryError);
+      showFormError(sharedError(error, translations.entries.deleteEntryError));
       return;
     } finally {
       savingRef.current = false;
       setPendingAction(null);
+      onSavingChange?.(false);
     }
 
+    if (shared) refresh();
     playCompletionFeedback();
     onSaved();
   }
 
   function confirmDeleteEntry() {
-    if (!entry || savingRef.current) {
+    if (!entry || savingRef.current || readOnly) {
       return;
     }
 
-    Alert.alert('', translations.deleteEntryConfirmation(entry.title), [
-      { text: translations.cancel, style: 'cancel' },
+    Alert.alert(translations.entries.deleteEntryConfirmation(entry.title), undefined, [
+      { text: translations.common.cancel, style: 'cancel' },
       {
-        text: translations.deleteEntry,
+        text: translations.common.confirmAction,
         style: 'destructive',
         onPress: () => void removeEntry(),
       },
@@ -433,11 +528,11 @@ export function EntryForm({
       <SafeAreaView edges={['left', 'right', 'bottom']} style={styles.screen} {...outsideTapHandlers}>
         <FormHeader title={entry
                 ? type === 'EXPENSE'
-                  ? translations.editExpense
-                  : translations.editIncome
+                  ? translations.entries.editExpense
+                  : translations.entries.editIncome
                 : type === 'EXPENSE'
-                  ? translations.newExpense
-                  : translations.newIncome} onBack={onCancel} disabled={saving} />
+                  ? translations.entries.newExpense
+                  : translations.entries.newIncome} onBack={onCancel} disabled={saving} />
         <KeyboardAvoidingView
           style={styles.screen}
           behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
@@ -451,28 +546,32 @@ export function EntryForm({
 
             {status === 'loading' ? (
               <ActivityIndicator
-                color={palette.text}
-                accessibilityLabel={translations.loading}
+                color={colors.textPrimary}
+                accessibilityLabel={translations.common.loading}
               />
             ) : status === 'error' ? (
-              <Text style={{ color: palette.muted }}>
-                {translations.entryOptionsError}
+              <Text style={{ color: colors.textSecondary }}>
+                {translations.entries.entryOptionsError}
               </Text>
             ) : !optionsAvailable ? (
-              <Text style={{ color: palette.muted }}>
-                {translations.entryOptionsRequired}
+              <>
+              <Text style={{ color: colors.textSecondary }}>
+                {needsAccount ? translations.entries.activeAccountRequired : translations.entries.entryOptionsRequired}
               </Text>
+            {needsAccount && <AppButton title={translations.accounts.newAccount} nativeGlass rightSymbol="＋"
+              onPress={() => setAccountFormVisible(true)} />}
+              </>
             ) : (
               <>
-                <Text style={[styles.label, { color: palette.text }]}>{translations.entryAmount}</Text>
+                <Text style={[styles.label, { color: colors.textPrimary }]}>{translations.entries.entryAmount}</Text>
                 <View style={styles.amountRow}>
                   <View style={styles.amountLeft}>
                     <AppButton
-                      title={translations.calculator}
+                      title={translations.calculator.calculator}
                       rightIcon="calculator"
                       iconOnly
                       nativeGlass
-                      disabled={saving || !selectedAccount}
+                      disabled={saving || readOnly || !selectedAccount}
                       onPress={() => {
                         Keyboard.dismiss();
                         setAccountExpanded(false);
@@ -482,10 +581,10 @@ export function EntryForm({
                   </View>
 
                   <TextInput
-                    accessibilityLabel={translations.entryAmount}
+                    accessibilityLabel={translations.entries.entryAmount}
                     value={formattedAmount}
                     keyboardType="decimal-pad"
-                    editable={!saving}
+                    editable={!saving && !readOnly}
                     ref={amountRef}
                     selection={amountSelection}
                     onFocus={() => {
@@ -506,29 +605,30 @@ export function EntryForm({
                     }}
                     style={[
                       inputStyle,
+                      readOnly && { opacity: 0.6 },
                       styles.amount,
                       { width: screenWidth * 0.5 },
-                      errors.amount && { borderColor: palette.error },
+                      errors.amount && { borderColor: colors.danger },
                     ]}
                   />
 
                   <View style={styles.amountRight}>
-                    <Text style={[styles.amountCurrency, { color: palette.muted }]}>
+                    <Text style={[styles.amountCurrency, { color: colors.textSecondary }]}>
                       {selectedAccount?.currencyCode}
                     </Text>
                   </View>
                 </View>
                 <FieldError message={errors.amount} />
 
-                <Text style={[styles.label, { color: palette.text }]}>
-                  {translations.entryTitle}
+                <Text style={[styles.label, { color: colors.textPrimary }]}>
+                  {translations.entries.entryTitle}
                 </Text>
 
                 <TextInput
-                  accessibilityLabel={translations.entryTitle}
+                  accessibilityLabel={translations.entries.entryTitle}
                   value={title}
                   maxLength={255}
-                  editable={!saving}
+                  editable={!saving && !readOnly}
                   ref={titleRef}
                   onChangeText={(text) => {
                     setCustomTitle(text);
@@ -536,8 +636,9 @@ export function EntryForm({
                   }}
                   style={[
                     inputStyle,
+                    readOnly && { opacity: 0.6 },
                     errors.title && {
-                      borderColor: palette.error,
+                      borderColor: colors.danger,
                     },
                   ]}
                   returnKeyType="done"
@@ -546,8 +647,8 @@ export function EntryForm({
 
                 <FieldError message={errors.title} />
 
-                <Text style={[styles.label, { color: palette.text }]}>
-                  {translations.entryAccount}
+                <Text style={[styles.label, { color: colors.textPrimary }]}>
+                  {foreignOwner ? translations.sharing.accountOf(foreignOwner) : translations.accounts.entryAccount}
                 </Text>
 
                 <AccountSelect
@@ -558,17 +659,26 @@ export function EntryForm({
                   onTouchInside={markInsideTouch}
                   onChange={(syncId) => {
                     setAccountSyncId(syncId);
+                    const next = sharedChoices.find(({ account }) => account.syncId === syncId)?.categories ?? personalCategories;
+                    if (next !== categories) {
+                      const match = next.find((item) => item.syncId === categorySyncId
+                        || (item.defaultKey && item.defaultKey === selectedCategory?.defaultKey));
+                      setCategories(next);
+                      setCategorySyncId(match?.syncId ?? next[0]?.syncId ?? null);
+                      setCategoryPreviewIds(getCategoryPreviewIds(next, match?.syncId));
+                    }
                     clearError('amount');
                   }}
-                  disabled={saving}
+                  showBalance={shared === undefined}
+                  disabled={saving || readOnly || shared !== undefined}
                 />
 
-                <Text style={[styles.label, { color: palette.text }]}>
-                  {translations.entryCategory}
+                <Text style={[styles.label, { color: colors.textPrimary }]}>
+                  {translations.categories.entryCategory}
                 </Text>
 
                 <CompactIconSelect
-                  title={translations.entryCategory}
+                  title={translations.categories.entryCategory}
                   options={categories.map((category) => ({
                     value: category.syncId,
                     label: getCategoryName(category, language),
@@ -586,9 +696,9 @@ export function EntryForm({
                     setCategorySyncId(syncId);
                     clearError('category');
                   }}
-                  disabled={saving}
+                  disabled={saving || readOnly}
                   showLabels
-                  renderCreateForm={(onCreated, onCancel) => (
+                  renderCreateForm={activeShare ? undefined : (onCreated, onCancel) => (
                     <CategoryForm
                       type={type}
                       onSaved={(category) => {
@@ -621,24 +731,25 @@ export function EntryForm({
                     setDateTime(value);
                     clearError('date');
                   }}
-                  disabled={saving}
+                  disabled={saving || readOnly}
                 />
 
                 <FieldError message={errors.date} />
 
-                <Text style={[styles.label, { color: palette.text }]}>
-                  {translations.description}
+                <Text style={[styles.label, { color: colors.textPrimary }]}>
+                  {translations.common.description}
                 </Text>
 
                 <TextInput
-                  accessibilityLabel={translations.description}
+                  accessibilityLabel={translations.common.description}
                   value={description}
                   onChangeText={setDescription}
                   multiline
                   scrollEnabled={false}
-                  editable={!saving}
+                  editable={!saving && !readOnly}
                   style={[
                     inputStyle,
+                    readOnly && { opacity: 0.6 },
                     styles.description,
                   ]}
                 />
@@ -650,10 +761,11 @@ export function EntryForm({
           <View style={[styles.actions, { marginBottom: -Math.min(24, bottomInset) }]}>
             {optionsAvailable && (
               <AppButton
-                title={pendingAction === 'save' ? translations.saving : translations.save}
+                title={pendingAction === 'save' ? translations.common.saving : translations.common.save}
+                variant="primary"
                 rightIcon="check"
                 loading={pendingAction === 'save'}
-                disabled={saving}
+                disabled={saving || readOnly}
                 nativeGlass
                 onPress={() => void saveEntry()}
               />
@@ -661,24 +773,30 @@ export function EntryForm({
 
             {entry && status === 'ready' && (
               <AppButton
-                title={translations.deleteEntry}
+                title={translations.entries.deleteEntry}
                 rightIcon="delete"
                 loading={pendingAction === 'delete'}
                 variant="danger"
                 nativeGlass
-                disabled={saving}
+                disabled={saving || readOnly}
                 onPress={confirmDeleteEntry}
               />
             )}
 
             <AppButton
-              title={translations.cancel}
+              title={translations.common.cancel}
               rightIcon="cancel"
               nativeGlass
               disabled={saving}
               onPress={onCancel}
             />
           </View>
+        <FormScreen visible={accountFormVisible} onBack={() => setAccountFormVisible(false)}>
+          {accountFormVisible && <AccountForm onCancel={() => setAccountFormVisible(false)} onSaved={() => {
+            setAccountFormVisible(false);
+            setAccountOptionsRevision((revision) => revision + 1);
+          }} />}
+        </FormScreen>
         {selectedAccount && (
           <EntryCalculator
             visible={calculatorVisible}

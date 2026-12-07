@@ -1,16 +1,19 @@
+import { useThemeColors } from '@/hooks/use-theme-colors';
 import {
   Pressable,
   StyleSheet,
   Text,
   View,
-  useColorScheme,
 } from 'react-native';
 
+import { OperationAuthorBadge } from '@/components/groups/operation-author-badge';
 import { EntryCardSurface } from '@/components/entry-card-surface';
 import { IconBadge } from '@/components/icons/icon-badge';
 
 type EntryCardProps = {
   title: string;
+  authorId?: number | null;
+  authorName?: string | null;
   accountName: string;
   iconKey: string;
   iconColor: string | null;
@@ -28,6 +31,8 @@ type EntryCardProps = {
 
 export function EntryCard({
   title,
+  authorId,
+  authorName,
   accountName,
   iconKey,
   iconColor,
@@ -42,23 +47,7 @@ export function EntryCard({
   onLayout,
   onPress,
 }: EntryCardProps) {
-  const dark = useColorScheme() === 'dark';
-
-  const palette = dark
-    ? {
-        text: '#F0F3FA',
-        muted: '#A8B3C5',
-        accent: '#A0B8FF',
-        icon: '#29354B',
-        income: '#7BD4B0',
-      }
-    : {
-        text: '#192238',
-        muted: '#6C7890',
-        accent: '#365BBC',
-        icon: '#EAF0FC',
-        income: '#217E5D',
-      };
+  const colors = useThemeColors();
 
   const content = (
     <>
@@ -79,8 +68,8 @@ export function EntryCard({
           style={[
             styles.cornerBadge,
             {
-              borderColor: dark ? '#1C2432' : '#FFFFFF',
-              backgroundColor: dark ? '#1C2432' : '#FFFFFF',
+              borderColor: colors.surface,
+              backgroundColor: colors.surface,
             },
           ]}
         >
@@ -91,13 +80,14 @@ export function EntryCard({
             size={24}
           />
         </View>
+        <OperationAuthorBadge id={authorId} name={authorName} />
       </View>
 
       <Text
         numberOfLines={2}
         style={[
           styles.title,
-          { color: palette.text },
+          { color: colors.textPrimary },
         ]}
       >
         {title}
@@ -109,8 +99,8 @@ export function EntryCard({
             styles.amount,
             {
               color: income
-                ? palette.income
-                : palette.text,
+                ? colors.income
+                : colors.textPrimary,
             },
           ]}
         >
@@ -121,7 +111,7 @@ export function EntryCard({
           accessibilityLabel={currencyCode}
           style={[
             styles.currency,
-            { color: palette.muted },
+            { color: colors.textSecondary },
           ]}
         >
           {currencySymbol}

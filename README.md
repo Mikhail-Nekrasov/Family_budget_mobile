@@ -152,12 +152,37 @@ On a Mac with compatible Xcode and CocoaPods installed:
 
 The generated `ios` directory is excluded from version control. Regenerating the native project can require selecting the signing team again. An installed standalone app has separate local storage from Expo Go; synchronize the old installation before switching and sign in to download its server data.
 
+## Localization
+
+All translations are stored in the six language dictionaries in `src/i18n/`: English,
+Russian, Finnish, French, Spanish, and Vietnamese. Messages are grouped by purpose,
+including common actions, navigation, filters, authentication, initial loading,
+accounts, categories, entries, transfers, calculator, analytics, exchange rates,
+periods, settings, synchronization, and icons. Components access the selected
+messages through `useLanguage()`; components receiving an explicit language use
+that language's dictionary from the same registry.
+
+For example, `translations.accounts.newAccount` is an account-form label, while
+`translations.synchronization.page.title` is the synchronization page title.
+Icon geometry stays in the catalog; translated section names and icon labels live
+in the dictionaries. User-entered account/category names and notes remain data.
+The English dictionary defines the `Messages` type used by the other languages.
+Run `npm run test:i18n` to check dictionary completeness, interpolation, icon label
+coverage, and the absence of embedded translation maps outside the dictionaries.
+
+## Interface colors
+
+Shared light and dark interface palettes are defined in `src/constants/theme.ts`. Components use `useThemeColors()` from `src/hooks/use-theme-colors.ts` to follow the system appearance. Use semantic names such as `textPrimary`, `textSecondary`, `surface`, `border`, and `accent` instead of repeating color values in components.
+
+The light palette uses `#68748C` for secondary text. User-selected account and category colors, chart palettes, and historical database defaults remain separate from interface theme colors.
+
 ## Development checks
 
 ```bash
 npx tsc --noEmit
 npm run lint
 npm run test:sync
+npm run test:i18n
 ```
 
 The synchronization regression tests cover entity conflicts, retries, restoration of dependencies, balance handling, independent field merges, and synchronization of budget appearance and ordering.

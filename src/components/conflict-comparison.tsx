@@ -1,24 +1,11 @@
+import { useThemeColors } from '@/hooks/use-theme-colors';
 import { useRef, useState, type ReactNode } from 'react';
-import { StyleSheet, Text, View, useColorScheme } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 
 import { AppButton } from '@/components/app-button';
-import type { Language } from '@/i18n/languages';
+import { languages, type Language } from '@/i18n/languages';
 
-const labels = {
-  en: { local: 'On this device', server: 'On the server', chooseLocal: 'Local version',
-    chooseServer: 'Server version', choose: 'Choose version to apply', failed: 'Could not save your choice. Please try again.' },
-  ru: { local: 'На этом устройстве', server: 'На сервере', chooseLocal: 'Локальная',
-    chooseServer: 'Серверная', choose: 'Выберите версию', failed: 'Не удалось сохранить выбор. Попробуйте ещё раз.' },
-  fi: { local: 'Tällä laitteella', server: 'Palvelimella', chooseLocal: 'Paikallinen versio',
-    chooseServer: 'Palvelimen versio', choose: 'Valitse käytettävä versio', failed: 'Valintaa ei voitu tallentaa. Yritä uudelleen.' },
-  fr: { local: "Sur cet appareil", server: "Sur le serveur", chooseLocal: "Version locale",
-    chooseServer: "Version du serveur", choose: "Choisissez la version à appliquer", failed: "Impossible d’enregistrer votre choix. Réessayez." },
-  es: { local: "En este dispositivo", server: "En el servidor", chooseLocal: "Versión local",
-    chooseServer: "Versión del servidor", choose: "Elige la versión que quieres aplicar", failed: "No se pudo guardar tu elección. Inténtalo de nuevo." },
- vi: { local: "Trên thiết bị này", server: "Trên máy chủ", chooseLocal: "Bản cục bộ",
-    chooseServer: "Bản máy chủ", choose: "Chọn phiên bản cần áp dụng", failed: "Không thể lưu lựa chọn. Hãy thử lại." } };
-
-export type ConflictComparisonRow = { label: string; local: ReactNode; server: ReactNode };
+export type ConflictComparisonRow = { key?: string; label?: string; local: ReactNode; server: ReactNode };
 
 export function ConflictComparison({ language, color, title, rows, localInfo, serverInfo,
   canKeepLocal = true, onResolve }: {
@@ -26,8 +13,9 @@ export function ConflictComparison({ language, color, title, rows, localInfo, se
   localInfo?: string; serverInfo?: string; canKeepLocal?: boolean;
   onResolve: (choice: 'local' | 'server') => Promise<void>;
 }) {
-  const text = labels[language];
-  const dark = useColorScheme() === 'dark';
+  const translations = languages[language].messages;
+  const text = translations.synchronization.comparison;
+  const colors = useThemeColors();
   const [choice, setChoice] = useState<'local' | 'server' | null>(null);
   const [failed, setFailed] = useState(false);
   const saving = useRef(false);
@@ -41,7 +29,7 @@ export function ConflictComparison({ language, color, title, rows, localInfo, se
       setChoice(null);
     }
   }
-  const card = { backgroundColor: dark ? '#1C2432' : '#FFFFFF', borderColor: dark ? '#333F52' : '#E0E5EE' };
+  const card = { backgroundColor: colors.surface, borderColor: colors.border };
   return (
     <View style={styles.container}>
       {title && <Text style={[styles.title, { color }]}>{title}</Text>}
@@ -57,10 +45,10 @@ export function ConflictComparison({ language, color, title, rows, localInfo, se
           ))}
         </View>
         {rows.map((row) => (
-          <View key={row.label} style={styles.row}>
+          <View key={row.key ?? row.label} style={styles.row}>
             {(['local', 'server'] as const).map((side) => (
               <View key={side} style={[styles.cell, card]}>
-                <Text style={[styles.label, { color }]}>{row.label}</Text>
+                {row.label && <Text style={[styles.label, { color }]}>{row.label}</Text>}
                 {typeof row[side] === 'string' || typeof row[side] === 'number'
                   ? <Text selectable style={{ color }}>{row[side]}</Text> : row[side]}
               </View>

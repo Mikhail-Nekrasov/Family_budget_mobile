@@ -4,65 +4,9 @@ import { Text, View } from 'react-native';
 import { ConflictComparison } from '@/components/conflict-comparison';
 import { ConflictIconPreview } from '@/components/conflict-icon-preview';
 import { mergeBudgetEntityVersions } from '@/services/budget-entity-conflict';
-import type { Language } from '@/i18n/languages';
+import { languages, type Language } from '@/i18n/languages';
 import type { BudgetEntityConflict } from '@/services/budget-entity-conflict';
 import { currencyFractionDigits } from '@/utils/money';
-
-const labels = {
-  en: {
-    ACCOUNT: 'Account', CATEGORY: 'Category', TRANSFER: 'Transfer', local: 'On this device', server: 'On the server',
-    keepLocal: 'Retry my changes', keepServer: 'Use server version', absent: 'Deleted', archived: 'Archived', active: 'Active',
-    failed: 'Could not apply this choice. Your queued changes are preserved.',
-    linked: 'Other local entries or transfers still use this item. Move them to another account or category first.',
-    icon_key: 'Icon', name: 'Name', description: 'Note', archived_at: 'Status', amount_minor: 'Amount sent',
-    target_amount_minor: 'Amount received', date_time: 'Date',
-    from_account_sync_id: 'From account', to_account_sync_id: 'To account',
-  },
-  ru: {
-    ACCOUNT: 'Счёт', CATEGORY: 'Категория', TRANSFER: 'Перевод', local: 'На телефоне', server: 'На сервере',
-    keepLocal: 'Повторить мои изменения', keepServer: 'Применить версию сервера', absent: 'Удалено', archived: 'В архиве', active: 'Активен',
-    failed: 'Не удалось применить выбор. Изменения остались в очереди.',
-    linked: 'На этот объект ещё ссылаются локальные операции. Сначала выберите для них другой счёт или категорию.',
-    icon_key: 'Иконка', name: 'Название', description: 'Примечание', archived_at: 'Статус', amount_minor: 'Списано',
-    target_amount_minor: 'Зачислено', date_time: 'Дата',
-    from_account_sync_id: 'Исходный счёт', to_account_sync_id: 'Счёт назначения',
-  },
-  fi: {
-    ACCOUNT: 'Tili', CATEGORY: 'Luokka', TRANSFER: 'Tilisiirto', local: 'Laitteella', server: 'Palvelimella',
-    keepLocal: 'Yritä muutoksiani uudelleen', keepServer: 'Käytä palvelimen versiota', absent: 'Poistettu', archived: 'Arkistoitu', active: 'Aktiivinen',
-    failed: 'Valintaa ei voitu käyttää. Muutokset säilyvät jonossa.',
-    linked: 'Tähän kohteeseen liittyy paikallisia tapahtumia. Siirrä ne ensin toiselle tilille tai toiseen luokkaan.',
-    icon_key: 'Kuvake', name: 'Nimi', description: 'Huomautus', archived_at: 'Tila', amount_minor: 'Lähetetty',
-    target_amount_minor: 'Vastaanotettu', date_time: 'Päivä',
-    from_account_sync_id: 'Lähtötili', to_account_sync_id: 'Kohdetili',
-  },
-  fr: {
-    ACCOUNT: "Compte", CATEGORY: "Catégorie", TRANSFER: "Virement", local: "Sur cet appareil", server: "Sur le serveur",
-    keepLocal: "Réessayer mes modifications", keepServer: "Utiliser la version du serveur", absent: "Supprimé", archived: "Archivé", active: "Actif",
-    failed: "Impossible d’appliquer ce choix. Vos modifications en attente sont conservées.",
-    linked: "D’autres opérations ou virements locaux utilisent encore cet élément. Déplacez-les d’abord vers un autre compte ou une autre catégorie.",
-    icon_key: "Icône", name: "Nom", description: "Note", archived_at: "État", amount_minor: "Montant envoyé",
-    target_amount_minor: "Montant reçu", date_time: "Date",
-    from_account_sync_id: "Compte de départ", to_account_sync_id: "Compte destinataire",
-  },
-  es: {
-    ACCOUNT: "Cuenta", CATEGORY: "Categoría", TRANSFER: "Transferencia", local: "En este dispositivo", server: "En el servidor",
-    keepLocal: "Reintentar mis cambios", keepServer: "Usar versión del servidor", absent: "Eliminado", archived: "Archivada", active: "Activo",
-    failed: "No se pudo aplicar esta elección. Tus cambios en cola se conservan.",
-    linked: "Otras operaciones o transferencias locales siguen usando este elemento. Muévelas primero a otra cuenta o categoría.",
-    icon_key: "Icono", name: "Nombre", description: "Nota", archived_at: "Estado", amount_minor: "Importe enviado",
-    target_amount_minor: "Importe recibido", date_time: "Fecha",
-    from_account_sync_id: "Cuenta de origen", to_account_sync_id: "Cuenta de destino",
-  },
- vi: {
-    ACCOUNT: "Tài khoản", CATEGORY: "Danh mục", TRANSFER: "Chuyển tiền", local: "Trên thiết bị này", server: "Trên máy chủ",
-    keepLocal: "Thử lại thay đổi của tôi", keepServer: "Dùng bản máy chủ", absent: "Đã xóa", archived: "Đã lưu trữ", active: "Đang hoạt động",
-    failed: "Không thể áp dụng lựa chọn này. Các thay đổi đang chờ vẫn được giữ lại.",
-    linked: "Các giao dịch hoặc chuyển tiền cục bộ khác vẫn đang dùng mục này. Hãy chuyển chúng sang tài khoản hoặc danh mục khác trước.",
-    icon_key: "Biểu tượng", name: "Tên", description: "Ghi chú", archived_at: "Trạng thái", amount_minor: "Số tiền gửi",
-    target_amount_minor: "Số tiền nhận", date_time: "Ngày",
-    from_account_sync_id: "Tài khoản nguồn", to_account_sync_id: "Tài khoản nhận",
-  } };
 const fields = {
   ACCOUNT: ['name', 'description', 'icon_key', 'archived_at'],
   CATEGORY: ['name'],
@@ -76,7 +20,8 @@ export function BudgetEntityConflictComparison({ conflict, language, locale, col
   color: string;
   onResolve: (choice: 'local' | 'server') => Promise<void>;
 }) {
-  const text = labels[language];
+  const translations = languages[language].messages;
+  const text = translations.synchronization.entity;
   const previews = {
     local: mergeBudgetEntityVersions(conflict, 'local')?.merged ?? conflict.local,
     server: mergeBudgetEntityVersions(conflict, 'server')?.merged ?? conflict.server,

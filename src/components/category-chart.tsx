@@ -1,3 +1,4 @@
+import { useDelayedLoading } from '@/hooks/use-delayed-loading';
 import { useLanguage } from '@/hooks/use-language';
 import { useId, useState } from 'react';
 import {
@@ -35,6 +36,7 @@ type Props = {
 
 
 export function CategoryChart({ segments, label, currencyCode, textColor, mutedColor, trackColor, size = 240, available = true, loading = false, totalAmountMinor }: Props) {
+  const showLoadingNotice = useDelayedLoading(loading);
   const { locale, translations } = useLanguage();
   const [selectedId, setSelectedId] = useState<string | null>(null);
 
@@ -131,7 +133,7 @@ export function CategoryChart({ segments, label, currencyCode, textColor, mutedC
       <View
         style={[styles.chart, { width: size, height: size }]}
         accessible
-        accessibilityLabel={`${shownLabel}: ${available ? shownAmount : loading ? translations.loading : translations.conversionUnavailable}`}
+        accessibilityLabel={`${shownLabel}: ${available ? shownAmount : loading ? (showLoadingNotice ? translations.common.loading : '') : translations.exchangeRates.conversionUnavailable}`}
         accessibilityRole={canSelect ? 'adjustable' : undefined}
         accessibilityActions={canSelect
           ? [{ name: 'increment' }, { name: 'decrement' }]
@@ -185,7 +187,7 @@ export function CategoryChart({ segments, label, currencyCode, textColor, mutedC
             const opacity = !selectedSegment || isSelected ? 1 : 0.45;
             if (segment.amountMinor < 0) {
               return (
-                <G key={segment.id} opacity={opacity}>
+                <G key={`${segment.id}:${isFullCircle}`} opacity={opacity}>
                   {[
                     { key: 'outer', bandRadius: radius + ringWidth / 4, color: NEGATIVE_SECTOR_COLOR },
                     { key: 'inner', bandRadius: radius - ringWidth / 4, color: segment.color ?? `url(#${dotPatternId})` },
@@ -216,7 +218,7 @@ export function CategoryChart({ segments, label, currencyCode, textColor, mutedC
 
             return (
               <Circle
-                key={segment.id}
+                key={`${segment.id}:${isFullCircle}`}
                 cx={centerX}
                 cy={centerY}
                 r={radius}
@@ -238,7 +240,7 @@ export function CategoryChart({ segments, label, currencyCode, textColor, mutedC
           amount={loading ? '' : available ? shownAmount : '—'}
           textColor={textColor}
           mutedColor={mutedColor}
-          notice={loading ? translations.loading : available ? undefined : translations.conversionUnavailable}
+          notice={loading ? (showLoadingNotice ? translations.common.loading : '') : available ? undefined : translations.exchangeRates.conversionUnavailable}
         />
 
         {canSelect && (

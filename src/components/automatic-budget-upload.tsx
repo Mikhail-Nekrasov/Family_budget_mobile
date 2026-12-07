@@ -1,3 +1,4 @@
+import { syncGroupCache } from '@/services/group-snapshot-cache';
 import { listPreferenceConflicts, resolvePreferenceConflict, syncBudgetPreferences } from '@/services/budget-preferences';
 import { usePathname, useRouter } from 'expo-router';
 import { addNetworkStateListener, getNetworkStateAsync } from 'expo-network';
@@ -7,8 +8,7 @@ import { Alert, AppState } from 'react-native';
 
 import { ApiError } from '@/api/api-error';
 import { useLanguage } from '@/hooks/use-language';
-import { syncPageText } from '@/i18n/sync-page-text';
-import { useBudgetAuth } from '@/components/budget-auth';
+import { BudgetSessionBusyError, useBudgetAuth } from '@/components/budget-auth';
 import { subscribeToBudgetMutations } from '@/database/budget-mutation';
 import { BudgetDownloadRevision, BudgetSyncStatus, type BudgetSyncPhase } from '@/hooks/use-budget-download-revision';
 import { EntryConflictChangedError, resolveEntrySyncConflict } from '@/repositories/entry-repository';
@@ -24,7 +24,7 @@ export function AutomaticBudgetUpload({ children }: PropsWithChildren) {
   const database = useSQLiteContext();
   const router = useRouter();
   const pathname = usePathname();
-  const { language } = useLanguage();
+  const { translations } = useLanguage();
   const notified = useRef(new Set<string>());
   const { user, needsSignIn, withBudgetSession } = useBudgetAuth();
   const userId = user?.userId;
@@ -37,9 +37,11 @@ export function AutomaticBudgetUpload({ children }: PropsWithChildren) {
     await resolveSelection.current(conflict, choice);
   }, []);
   const [downloadRevision, setDownloadRevision] = useState(0);
-  const [syncStatus, setSyncStatus] = useState<{ phase: BudgetSyncPhase; checkedAt: number | null }>({
-    phase: 'waiting', checkedAt: null,
-  });
+  const [status, setSyncStatus] = useState<{
+    userId: string; phase: BudgetSyncPhase; checkedAt: number | null;
+  }>();
+  const syncStatus = { phase: 'waiting' as BudgetSyncPhase, checkedAt: null as number | null,
+    ...(status && !needsSignIn && status.userId === userId ? { phase: status.phase, checkedAt: status.checkedAt } : {}) };
 
   useEffect(() => {
     if (!userId || needsSignIn) return;
@@ -49,6 +51,7 @@ export function AutomaticBudgetUpload({ children }: PropsWithChildren) {
     let online = false;
     let receivedNetworkEvent = false;
     let resolving = false;
+    let rejectedWithoutComparison = false;
     let stoppedPhase: BudgetSyncPhase | undefined;
 
     async function reloadConflicts() {
@@ -63,11 +66,14 @@ export function AutomaticBudgetUpload({ children }: PropsWithChildren) {
       if (!active) return;
       if (phase === 'legacy' || phase === 'failed') stoppedPhase = phase;
       setSyncStatus((previous) => ({
-        phase, checkedAt: phase === 'synced' ? Date.now() : previous.checkedAt,
+        userId: conflictUserId, phase,
+        checkedAt: phase === 'synced' ? Date.now() : previous?.userId === conflictUserId ? previous.checkedAt : null,
       }));
     }
 
+    let stage = 'outbox';
     const scheduler = createBudgetUploadScheduler(async () => {
+      stage = 'outbox';
       const state = await getBudgetUploadState(database);
       function connected() {
         return active && foreground && online;
@@ -78,10 +84,12 @@ export function AutomaticBudgetUpload({ children }: PropsWithChildren) {
         return 'blocked';
       }
 
-      showPhase(state === 'ready' ? 'uploading' : 'downloading');
+      stage = 'session';
       return withBudgetSession(userId, async (headers) => {
-
+        if (!connected() || resolving) return 'complete';
         if (state === 'ready') {
+          stage = 'upload';
+          showPhase('uploading');
           const result = await uploadBudgetChanges(database, headers, connected, () => {
             if (active) setDownloadRevision((value) => value + 1);
           });
@@ -93,14 +101,25 @@ export function AutomaticBudgetUpload({ children }: PropsWithChildren) {
         }
         if (!connected()) return 'complete';
 
+        stage = 'download';
         showPhase('downloading');
         if (await downloadProfileBudgetChanges(database, headers) && active) {
           setDownloadRevision((value) => value + 1);
         }
         if (connected()) {
+          stage = 'preferences';
           if (await syncBudgetPreferences(database, headers) && active) {
             setDownloadRevision((value) => value + 1);
           }
+          try {
+            if (await syncGroupCache(database, userId, headers) && active) {
+              setDownloadRevision((value) => value + 1);
+            }
+          } catch (error) {
+            if (__DEV__) console.warn('[BudgetSync] Group cache refresh failed', error);
+          }
+          if (!connected()) return 'complete';
+          stage = 'reconcile';
           const hasConflicts = (await reloadConflicts()).length > 0;
           const afterDownload = await getBudgetUploadState(database);
           showPhase(hasConflicts ? 'conflict' : afterDownload === 'idle' ? 'synced' : 'pending');
@@ -113,13 +132,21 @@ export function AutomaticBudgetUpload({ children }: PropsWithChildren) {
         showPhase('offline');
         return true;
       }
+      if (error instanceof BudgetSessionBusyError) return true;
       void reloadConflicts().catch(() => undefined);
       if (error instanceof ApiError && error.status === 409) {
+        rejectedWithoutComparison = true;
+        if (__DEV__) console.warn(`[BudgetSync] ${stage}: HTTP 409 ${error.path ?? ''} — ${error.message}`);
         showPhase('conflict');
         return false;
       }
       const retry = !(error instanceof ApiError)
         || error.status === 408 || error.status === 429 || error.status >= 500;
+      if (__DEV__) {
+        const cause = error instanceof ApiError ? `HTTP ${error.status}`
+          : error instanceof Error ? `${error.constructor.name}: ${error.message}` : typeof error;
+        console.warn(`[BudgetSync] ${stage}: ${cause}`);
+      }
       showPhase(retry ? 'retrying' : 'failed');
       return retry;
     });
@@ -181,7 +208,13 @@ export function AutomaticBudgetUpload({ children }: PropsWithChildren) {
       scheduler.setAvailable(foreground && online);
     });
     const unsubscribe = subscribeToBudgetMutations(database, scheduler.wake);
-    wakeSync.current = scheduler.wake;
+    wakeSync.current = () => {
+      if (rejectedWithoutComparison) {
+        rejectedWithoutComparison = false;
+        scheduler.resume();
+      }
+      scheduler.retryNow();
+    };
 
     return () => {
       active = false;
@@ -200,12 +233,12 @@ export function AutomaticBudgetUpload({ children }: PropsWithChildren) {
     const ids = conflicts.map(syncConflictId);
     if (ids.every((id) => notified.current.has(id))) return;
     for (const id of ids) notified.current.add(id);
-    const text = syncPageText[language];
+    const text = translations.synchronization.page;
     Alert.alert(text.alertTitle, text.alertBody, [
       { text: text.later, style: 'cancel' },
       { text: text.resolve, onPress: () => router.push('/settings/synchronization') },
     ]);
-  }, [conflicts, language, pathname, router, syncStatus.phase]);
+  }, [conflicts, translations, pathname, router, syncStatus.phase]);
 
   return (
     <BudgetSyncStatus.Provider value={{

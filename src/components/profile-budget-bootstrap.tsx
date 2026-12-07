@@ -1,8 +1,9 @@
+import { useThemeColors } from '@/hooks/use-theme-colors';
 import { addNetworkStateListener, getNetworkStateAsync } from 'expo-network';
 import * as SplashScreen from 'expo-splash-screen';
 import { useSQLiteContext } from 'expo-sqlite';
 import { useEffect, useState, type PropsWithChildren } from 'react';
-import { ActivityIndicator, StyleSheet, Text, useColorScheme } from 'react-native';
+import { ActivityIndicator, StyleSheet, Text } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { AppButton } from '@/components/app-button';
@@ -15,50 +16,12 @@ import {
   UnsupportedSharedBudgetError,
 } from '@/services/initialize-profile-budget';
 
-const messages = {
-  en: {
-    loading: 'Loading your budget…',
-    offline: 'Connect to the internet to load your budget on this device.',
-    failed: 'Could not load your budget. Try again.',
-    shared: 'This version cannot load a budget with shared accounts.',
-  },
-  ru: {
-    loading: 'Загружаем бюджет…',
-    offline: 'Подключись к интернету, чтобы загрузить бюджет на это устройство.',
-    failed: 'Не удалось загрузить бюджет. Попробуй ещё раз.',
-    shared: 'Эта версия не поддерживает загрузку бюджета с общими счетами.',
-  },
-  fi: {
-    loading: 'Ladataan budjettia…',
-    offline: 'Yhdistä internetiin, jotta budjetti voidaan ladata tälle laitteelle.',
-    failed: 'Budjettia ei voitu ladata. Yritä uudelleen.',
-    shared: 'Tämä versio ei voi ladata budjettia, jossa on jaettuja tilejä.',
-  },
-  fr: {
-    loading: "Chargement de votre budget…",
-    offline: "Connectez-vous à Internet pour charger votre budget sur cet appareil.",
-    failed: "Impossible de charger votre budget. Réessayez.",
-    shared: "Cette version ne peut pas charger un budget contenant des comptes partagés.",
-  },
-  es: {
-    loading: "Cargando tu presupuesto…",
-    offline: "Conéctate a internet para cargar tu presupuesto en este dispositivo.",
-    failed: "No se pudo cargar tu presupuesto. Inténtalo de nuevo.",
-    shared: "Esta versión no puede cargar un presupuesto con cuentas compartidas.",
-  },
- vi: {
-    loading: "Đang tải ngân sách…",
-    offline: "Hãy kết nối internet để tải ngân sách xuống thiết bị này.",
-    failed: "Không thể tải ngân sách. Hãy thử lại.",
-    shared: "Phiên bản này không thể tải ngân sách có tài khoản dùng chung.",
-  } };
-
 export function ProfileBudgetBootstrap({ children }: PropsWithChildren) {
   const database = useSQLiteContext();
   const { user, text, busy, needsSignIn, reauthenticate, signOut, withBudgetSession } = useBudgetAuth();
-  const { language } = useLanguage();
-  const color = useColorScheme() === 'dark' ? '#F0F3FA' : '#192238';
-  const [progress, setProgress] = useState<'checking' | 'ready' | keyof typeof messages.en>('checking');
+  const { translations } = useLanguage();
+  const color = useThemeColors().textPrimary;
+  const [progress, setProgress] = useState<'checking' | 'ready' | keyof typeof translations.bootstrap>('checking');
   const [retry, setRetry] = useState(0);
   const userId = user?.userId;
   const ready = progress === 'ready';
@@ -121,7 +84,7 @@ export function ProfileBudgetBootstrap({ children }: PropsWithChildren) {
   return (
     <ScreenBackground>
       <SafeAreaView style={styles.content}>
-        <Text accessibilityLiveRegion="polite" style={{ color }}>{messages[language][progress]}</Text>
+        <Text accessibilityLiveRegion="polite" style={{ color }}>{translations.bootstrap[progress]}</Text>
         {progress === 'loading' ? <ActivityIndicator color={color} /> : needsSignIn
           ? <AppButton title={text.signInAgain} onPress={reauthenticate} disabled={busy} />
           : <AppButton title={text.retry} onPress={() => setRetry((previous) => previous + 1)} disabled={busy} />}

@@ -1,3 +1,4 @@
+import { useThemeColors } from '@/hooks/use-theme-colors';
 import { BlurView } from 'expo-blur';
 import { LinearGradient } from 'expo-linear-gradient';
 import {
@@ -28,28 +29,13 @@ export function CategoryCard({
 }: CategoryCardProps) {
   const { language } = useLanguage();
   const dark = useColorScheme() === 'dark';
-
-  const palette = dark
-    ? {
-        text: '#F0F3FA',
-        edgeTop: 'rgba(255, 255, 255, 0.45)',
-        edgeLeft: 'rgba(255, 255, 255, 0.25)',
-        edgeShadow: 'rgba(255, 255, 255, 0.12)',
-        highlight: 'rgba(255, 255, 255, 0.18)',
-      }
-    : {
-        text: '#192238',
-        edgeTop: 'rgba(255, 255, 255, 0.95)',
-        edgeLeft: 'rgba(255, 255, 255, 0.75)',
-        edgeShadow: 'rgba(54, 91, 188, 0.18)',
-        highlight: 'rgba(255, 255, 255, 0.65)',
-      };
+  const colors = useThemeColors();
 
   const highlightColor = category.type === 'INCOME'
     ? dark
       ? 'rgba(100, 220, 160, 0.75)'
       : 'rgba(100, 220, 160, 0.45)'
-    : palette.highlight;
+    : colors.glassHighlight;
 
   return (
     <Pressable
@@ -101,10 +87,10 @@ export function CategoryCard({
         style={[
           styles.edge,
           {
-            borderTopColor: palette.edgeTop,
-            borderLeftColor: palette.edgeLeft,
-            borderRightColor: palette.edgeShadow,
-            borderBottomColor: palette.edgeShadow,
+            borderTopColor: colors.glassEdgeTop,
+            borderLeftColor: colors.glassEdgeLeft,
+            borderRightColor: colors.glassEdgeShadow,
+            borderBottomColor: colors.glassEdgeShadow,
           },
         ]}
       />
@@ -119,7 +105,7 @@ export function CategoryCard({
       <Text
         style={[
           styles.name,
-          { color: palette.text },
+          { color: colors.textPrimary },
         ]}
       >
         {getCategoryName(category, language)}

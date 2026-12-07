@@ -1,9 +1,9 @@
 import { useNetworkState } from 'expo-network';
-import { useFocusEffect } from 'expo-router';
-import { useSQLiteContext } from 'expo-sqlite';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { addDatabaseChangeListener, useSQLiteContext } from 'expo-sqlite';
+import { useEffect, useMemo, useState } from 'react';
 import { AppState } from 'react-native';
 
+import type { Category } from '@/models/category';
 import type { Account } from '@/models/account';
 import type { Entry } from '@/models/entry';
 import type { ExchangeRateSnapshot } from '@/models/exchange-rate-snapshot';
@@ -20,13 +20,15 @@ import {
 type Props = {
   entries: readonly Entry[];
   accounts: readonly Account[];
+  categories: readonly Category[];
   primaryCurrency: string;
   enabled: boolean;
+  chartKey: string;
   splitByType?: boolean;
 };
 
 export function useEntryConversion({
-  entries, accounts, primaryCurrency, enabled, splitByType = false,
+  entries, accounts, categories, primaryCurrency, enabled, chartKey, splitByType = false,
 }: Props) {
   const database = useSQLiteContext();
   const network = useNetworkState();
@@ -42,67 +44,73 @@ export function useEntryConversion({
     return () => subscription.remove();
   }, []);
 
-  const requests = useMemo(
-    () => getHistoricalRequests(entries, accounts, primaryCurrency),
+  const requestKey = useMemo(
+    () => JSON.stringify([...getHistoricalRequests(entries, accounts, primaryCurrency)]),
     [entries, accounts, primaryCurrency],
   );
-
-  useFocusEffect(useCallback(() => {
-    let active = true;
-    async function loadCurrent() {
-      setRefreshingCurrent(true);
-      try {
-        const cached = await getExchangeRateSnapshot(database);
-        if (active) {
-          setCurrent(cached);
-        }
-        if (active && online && appState === 'active') {
-          const updated = await ensureDailyExchangeRates(database);
-          if (active && updated) {
-            setCurrent(updated);
-          }
-        }
-      } catch (error) {
-        console.warn('Failed to load current exchange rates', error);
-      } finally {
-        if (active) {
-          setRefreshingCurrent(false);
-        }
-      }
-    }
-    void loadCurrent();
-    return () => { active = false; };
-  }, [database, online, appState]));
+  const [checkedHistory, setCheckedHistory] = useState<string>();
 
   useEffect(() => {
     let active = true;
+    async function readCurrent() {
+      const cached = await getExchangeRateSnapshot(database);
+      if (active) setCurrent(cached);
+    }
+    function refreshCurrent() {
+      void readCurrent().catch((error) => console.warn('Failed to read saved exchange rates', error));
+    }
+    refreshCurrent();
+    const subscription = addDatabaseChangeListener(({ databaseFilePath, tableName }) => {
+      if (databaseFilePath === database.databasePath && tableName === 'exchange_rate_snapshot') refreshCurrent();
+    });
+    return () => {
+      active = false;
+      subscription.remove();
+    };
+  }, [database]);
+
+  useEffect(() => {
+    if (!online || appState !== 'active') return;
+    let active = true;
+    async function loadCurrent() {
+      if (!active) return;
+      setRefreshingCurrent(true);
+      await ensureDailyExchangeRates(database).then((snapshot) => {
+        if (active) setCurrent(snapshot);
+      }).catch((error) => console.warn('Failed to load current exchange rates', error))
+        .finally(() => { if (active) setRefreshingCurrent(false); });
+    }
+    void loadCurrent();
+    return () => { active = false; };
+  }, [database, online, appState]);
+
+  useEffect(() => {
+    if (!enabled) return;
+    let active = true;
+    const requests = new Map<string, string[]>(JSON.parse(requestKey));
     async function readCache() {
       const rows = await getHistoricalRates(database, [...requests.keys()]);
-      if (active) {
-        setHistorical(rows);
-      }
+      if (active) setHistorical(rows);
     }
     async function loadHistory() {
       setRefreshingHistory(true);
       try {
         await readCache();
-        if (active && enabled && online && appState === 'active') {
+        if (active && online && appState === 'active') {
           await refreshHistoricalRates(database, requests, readCache, () => active);
-          if (active) {
-            await readCache();
-          }
         }
       } catch (error) {
         console.warn('Failed to load historical exchange rates', error);
       } finally {
         if (active) {
           setRefreshingHistory(false);
+          setCheckedHistory(requestKey);
         }
       }
     }
-    void loadHistory();
+    if (requests.size) void loadHistory();
     return () => { active = false; };
-  }, [database, requests, enabled, online, appState]);
+  }, [database, requestKey, enabled, online, appState]);
 
   const totals = useMemo(
     () => splitByType ? null : calculateEntryTotals(entries, accounts, primaryCurrency, historical, current),
@@ -117,13 +125,26 @@ export function useEntryConversion({
       expenses: calculateEntryTotals(expenses, accounts, primaryCurrency, historical, current),
     };
   }, [entries, accounts, primaryCurrency, historical, current, splitByType]);
+  const incomplete = totals?.conversionIncomplete ??
+    (byType?.income.conversionIncomplete === true || byType?.expenses.conversionIncomplete === true);
+  const loading = incomplete && ((online && appState === 'active' && refreshingCurrent) || (enabled && requestKey !== '[]'
+    && (refreshingHistory || checkedHistory !== requestKey)));
+  const [lastReady, setLastReady] = useState<{ key: string; totals: typeof totals; byType: typeof byType; categories: readonly Category[] }>();
+  const key = JSON.stringify([chartKey, primaryCurrency]);
+  if (enabled && !incomplete && (lastReady?.key !== key || lastReady.totals !== totals || lastReady.byType !== byType || lastReady.categories !== categories)) {
+    setLastReady({ key, totals, byType, categories });
+  }
+  const retained = enabled && loading && lastReady?.key === key ? lastReady : undefined;
+  const shownTotals = retained ? retained.totals : totals;
+  const shownByType = retained ? retained.byType : byType;
   return {
-    categoryTotals: totals?.categoryTotals ?? new Map<string, number>(),
-    conversionIncomplete: totals?.conversionIncomplete ??
-      (byType?.income.conversionIncomplete === true || byType?.expenses.conversionIncomplete === true),
-    approximate: totals?.approximate ?? (byType?.income.approximate === true || byType?.expenses.approximate === true),
-    totalMinor: totals?.totalMinor ?? 0,
-    byType,
-    loading: refreshingCurrent || refreshingHistory,
+    chartCategories: retained?.categories ?? categories,
+    categoryTotals: shownTotals?.categoryTotals ?? new Map<string, number>(),
+    conversionIncomplete: incomplete && !retained,
+    approximate: shownTotals?.approximate ??
+      (shownByType?.income.approximate === true || shownByType?.expenses.approximate === true),
+    totalMinor: shownTotals?.totalMinor ?? 0,
+    byType: shownByType,
+    loading: loading && !retained,
   };
 }

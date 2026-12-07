@@ -1,7 +1,8 @@
+import { useThemeColors } from '@/hooks/use-theme-colors';
 import { addNetworkStateListener, getNetworkStateAsync } from 'expo-network';
 import * as SplashScreen from 'expo-splash-screen';
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type PropsWithChildren } from 'react';
-import { ActivityIndicator, AppState, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, TextInput, useColorScheme } from 'react-native';
+import { ActivityIndicator, AppState, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, TextInput } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import {
@@ -12,70 +13,17 @@ import { ApiError } from '@/api/api-error';
 import { AppButton } from '@/components/app-button';
 import { ScreenBackground } from '@/components/screen-background';
 import { useLanguage } from '@/hooks/use-language';
+import type { Messages } from '@/i18n/en';
+import { createBudgetSessionQueue } from '@/services/budget-session-queue';
 
-const messages = {
-  en: {
-    signIn: 'Sign in', signOut: 'Sign out', register: 'Create an account', username: 'Username',
-    password: 'Password', confirm: 'Confirm password', retry: 'Try again', cancel: 'Cancel',
-    signedInAs: 'Signed in as', signInAgain: 'Sign in again to reconnect', offline: 'Connect to the internet to sign in.',
-    failed: 'Could not complete the request. Try again.', credentials: 'Incorrect username or password.',
-    mismatch: 'The passwords do not match.', registered: 'Account created. Sign in to continue.',
-    sameProfile: 'Sign in with your current username, or sign out to switch accounts.',
-    web: 'Open Family Budget on iOS or Android to sign in.',
-    storageError: 'Could not open the local budget.',
-  },
-  ru: {
-    signIn: 'Войти', signOut: 'Выйти', register: 'Создать аккаунт', username: 'Имя пользователя',
-    password: 'Пароль', confirm: 'Повтори пароль', retry: 'Повторить', cancel: 'Отмена',
-    signedInAs: 'Вы вошли как', signInAgain: 'Войти снова для подключения', offline: 'Для входа подключись к интернету.',
-    failed: 'Не удалось выполнить запрос. Попробуй ещё раз.', credentials: 'Неверное имя пользователя или пароль.',
-    mismatch: 'Пароли не совпадают.', registered: 'Аккаунт создан. Войди, чтобы продолжить.',
-    sameProfile: 'Войди под текущим именем пользователя или выйди, чтобы сменить аккаунт.',
-    web: 'Для входа открой Family Budget на iOS или Android.',
-    storageError: 'Не удалось открыть локальный бюджет.',
-  },
-  fi: {
-    signIn: 'Kirjaudu', signOut: 'Kirjaudu ulos', register: 'Luo tili', username: 'Käyttäjätunnus',
-    password: 'Salasana', confirm: 'Vahvista salasana', retry: 'Yritä uudelleen', cancel: 'Peruuta',
-    signedInAs: 'Kirjautunut käyttäjä', signInAgain: 'Kirjaudu uudelleen', offline: 'Kirjautuminen vaatii internetyhteyden.',
-    failed: 'Pyyntö epäonnistui. Yritä uudelleen.', credentials: 'Virheellinen käyttäjätunnus tai salasana.',
-    mismatch: 'Salasanat eivät täsmää.', registered: 'Tili luotiin. Kirjaudu jatkaaksesi.',
-    sameProfile: 'Kirjaudu nykyisellä tunnuksella tai vaihda tiliä kirjautumalla ulos.',
-    web: 'Kirjaudu Family Budget -sovellukseen iOS- tai Android-laitteella.',
-    storageError: 'Paikallista budjettia ei voitu avata.',
-  },
-  fr: {
-    signIn: "Se connecter", signOut: "Se déconnecter", register: "Créer un compte", username: "Nom d’utilisateur",
-    password: "Mot de passe", confirm: "Confirmer le mot de passe", retry: "Réessayer", cancel: "Annuler",
-    signedInAs: "Connecté en tant que", signInAgain: "Reconnectez-vous pour rétablir la connexion", offline: "Connectez-vous à Internet pour vous identifier.",
-    failed: "Impossible de terminer la demande. Réessayez.", credentials: "Nom d’utilisateur ou mot de passe incorrect.",
-    mismatch: "Les mots de passe ne correspondent pas.", registered: "Compte créé. Connectez-vous pour continuer.",
-    sameProfile: "Connectez-vous avec votre nom d’utilisateur actuel ou déconnectez-vous pour changer de compte.",
-    web: "Ouvrez Family Budget sur iOS ou Android pour vous connecter.",
-    storageError: "Impossible d’ouvrir le budget local.",
-  },
-  es: {
-    signIn: "Iniciar sesión", signOut: "Cerrar sesión", register: "Crear una cuenta", username: "Nombre de usuario",
-    password: "Contraseña", confirm: "Confirmar contraseña", retry: "Reintentar", cancel: "Cancelar",
-    signedInAs: "Sesión iniciada como", signInAgain: "Vuelve a iniciar sesión para reconectar", offline: "Conéctate a internet para iniciar sesión.",
-    failed: "No se pudo completar la solicitud. Inténtalo de nuevo.", credentials: "Nombre de usuario o contraseña incorrectos.",
-    mismatch: "Las contraseñas no coinciden.", registered: "Cuenta creada. Inicia sesión para continuar.",
-    sameProfile: "Inicia sesión con tu usuario actual o cierra sesión para cambiar de cuenta.",
-    web: "Abre Family Budget en iOS o Android para iniciar sesión.",
-    storageError: "No se pudo abrir el presupuesto local.",
-  },
- vi: {
-    signIn: "Đăng nhập", signOut: "Đăng xuất", register: "Tạo tài khoản", username: "Tên người dùng",
-    password: "Mật khẩu", confirm: "Xác nhận mật khẩu", retry: "Thử lại", cancel: "Hủy",
-    signedInAs: "Đã đăng nhập với tên", signInAgain: "Đăng nhập lại để kết nối", offline: "Hãy kết nối internet để đăng nhập.",
-    failed: "Không thể hoàn tất yêu cầu. Hãy thử lại.", credentials: "Tên người dùng hoặc mật khẩu không đúng.",
-    mismatch: "Mật khẩu không khớp.", registered: "Đã tạo tài khoản. Đăng nhập để tiếp tục.",
-    sameProfile: "Đăng nhập bằng tên người dùng hiện tại hoặc đăng xuất để đổi tài khoản.",
-    web: "Mở Family Budget trên iOS hoặc Android để đăng nhập.",
-    storageError: "Không thể mở ngân sách cục bộ.",
-  } };
+export class BudgetSessionBusyError extends Error {
+  constructor() {
+    super('Another budget request is using the session');
+    this.name = 'BudgetSessionBusyError';
+  }
+}
 
-type Texts = typeof messages.en;
+type Texts = Messages['auth'];
 type Profile = { user: AuthUser; databaseName: string };
 type Auth = {
   text: Texts;
@@ -98,14 +46,15 @@ export function useBudgetAuth() {
 }
 
 export function BudgetAuthProvider({ children }: PropsWithChildren) {
-  const { language } = useLanguage();
-  const text = messages[language];
+  const { translations } = useLanguage();
+  const text = translations.auth;
   const [profile, setProfile] = useState<Profile | null>(null);
   const [boot, setBoot] = useState<'loading' | 'failed' | 'ready'>('loading');
   const [busy, setBusy] = useState(false);
   const [needsSignIn, setNeedsSignIn] = useState(false);
   const [reauth, setReauth] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [enqueueSession] = useState(createBudgetSessionQueue);
   const sessionWork = useRef<Promise<void>>(Promise.resolve());
   const foreground = useRef(false);
   const background = useRef(false);
@@ -219,27 +168,31 @@ export function BudgetAuthProvider({ children }: PropsWithChildren) {
     userId: string,
     work: (headers: Record<string, string>) => Promise<T>,
   ): Promise<T> {
-    if (foreground.current || profileUserId !== userId) {
-      throw new Error('Budget profile is busy or has changed');
-    }
-    foreground.current = true;
-    setBusy(true);
+    if (profileUserId !== userId) throw new Error('Budget profile has changed');
+    const revision = generation.current;
 
-    try {
-      await sessionWork.current;
-      const headers = await openBudgetSession(userId);
-      setNeedsSignIn(false);
-      return await work(headers);
-    } catch (error) {
-      if (error instanceof ApiError && error.status === 401) {
-        setNeedsSignIn(true);
+    return enqueueSession(async () => {
+      if (revision !== generation.current) throw new Error('Budget profile has changed');
+      if (foreground.current) throw new BudgetSessionBusyError();
+      foreground.current = true;
+      setBusy(true);
+
+      try {
+        await sessionWork.current;
+        const headers = await openBudgetSession(userId);
+        setNeedsSignIn(false);
+        return await work(headers);
+      } catch (error) {
+        if (error instanceof ApiError && error.status === 401) {
+          setNeedsSignIn(true);
+        }
+        throw error;
+      } finally {
+        foreground.current = false;
+        setBusy(false);
       }
-      throw error;
-    } finally {
-      foreground.current = false;
-      setBusy(false);
-    }
-  }, [profileUserId]);
+    });
+  }, [enqueueSession, profileUserId]);
 
   async function signOut() {
     if (foreground.current) return;
@@ -296,9 +249,9 @@ function AuthScreen({ boot, retry, fixedUsername, cancel, submit }: {
   submit: (mode: 'login' | 'register', username: string, password: string, confirmation: string) => Promise<boolean>;
 }) {
   const { text, busy, error } = useBudgetAuth();
-  const dark = useColorScheme() === 'dark';
-  const color = dark ? '#F0F3FA' : '#192238';
-  const borderColor = dark ? '#53617A' : '#8D9AB1';
+  const colors = useThemeColors();
+  const color = colors.textPrimary;
+  const borderColor = colors.inputBorder;
   const [register, setRegister] = useState(false);
   const [registered, setRegistered] = useState(false);
   const [username, setUsername] = useState(fixedUsername ?? '');

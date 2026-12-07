@@ -1,19 +1,21 @@
-import { GlassView, isGlassEffectAPIAvailable, isLiquidGlassAvailable } from 'expo-glass-effect';
+import { ThemedGlassView } from '@/components/themed-glass-view';
+import { useThemeColors } from '@/hooks/use-theme-colors';
+import { isGlassEffectAPIAvailable, isLiquidGlassAvailable } from 'expo-glass-effect';
 import { router } from 'expo-router';
-import { Pressable, StyleSheet, View, useColorScheme } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
 
 import { ActionIcon } from '@/components/icons/action-icon';
 import { useLanguage } from '@/hooks/use-language';
 
 export function AccountOverviewButton() {
   const { translations } = useLanguage();
-  const dark = useColorScheme() === 'dark';
+  const colors = useThemeColors();
   const nativeGlass = isGlassEffectAPIAvailable() && isLiquidGlassAvailable();
 
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={translations.accountOverview}
+      accessibilityLabel={translations.accounts.accountOverview}
       onPress={() => router.push('/accounts/overview')}
       style={({ pressed }) => [
         styles.button,
@@ -21,11 +23,11 @@ export function AccountOverviewButton() {
       ]}
     >
       {nativeGlass ? (
-        <GlassView pointerEvents="none" glassEffectStyle="regular" style={styles.glass} />
+        <ThemedGlassView pointerEvents="none" glassEffectStyle="regular" style={styles.glass} />
       ) : (
-        <View pointerEvents="none" style={[styles.glass, { backgroundColor: dark ? '#1C2432' : '#FFFFFF' }]} />
+        <View pointerEvents="none" style={[styles.glass, { backgroundColor: colors.surface }]} />
       )}
-      <ActionIcon name="chest" color={dark ? '#F0F3FA' : '#192238'} size={22} />
+      <ActionIcon name="chest" color={colors.textPrimary} size={22} />
     </Pressable>
   );
 }

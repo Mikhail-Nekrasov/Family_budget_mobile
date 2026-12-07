@@ -173,7 +173,7 @@ export async function createTransfer(database: SQLiteDatabase, input: TransferIn
     const row = await readTransferSyncRow(transaction, syncId);
     await enqueueSyncCommand(transaction, {
       entityType: 'TRANSFER', entitySyncId: syncId, operation: 'CREATE',
-      payload: transferSyncPayload(row), expectedServerVersion: null,
+      payload: { ...transferSyncPayload(row), creationEventTime: new Date().toISOString() }, expectedServerVersion: null,
     });
   });
 }

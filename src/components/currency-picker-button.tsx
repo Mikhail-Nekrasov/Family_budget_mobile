@@ -1,5 +1,7 @@
+import { FormScreen } from '@/components/form-screen';
+import { useThemeColors } from '@/hooks/use-theme-colors';
 import { useState } from 'react';
-import { Modal, Pressable, ScrollView, StyleSheet, Text, View, useColorScheme } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 
 import { AppButton } from '@/components/app-button';
@@ -16,30 +18,24 @@ type Props = {
 
 export function CurrencyPickerButton({ label, currency, onCurrencyChange }: Props) {
   const { translations } = useLanguage();
-  const dark = useColorScheme() === 'dark';
+  const colors = useThemeColors();
   const [visible, setVisible] = useState(false);
-  const palette = dark
-    ? { background: '#111722', card: '#1C2432', text: '#F0F3FA', border: '#333F52', accent: '#A0B8FF' }
-    : { background: '#F5F6F9', card: '#FFFFFF', text: '#192238', border: '#E0E5EE', accent: '#365BBC' };
 
   return (
     <>
       <AppButton
-        title={`${label}: ${currency ? `${currency} · ${CURRENCY_SYMBOLS[currency]}` : translations.loading}`}
+        title={`${label}: ${currency ? `${currency} · ${CURRENCY_SYMBOLS[currency]}` : translations.common.loading}`}
         keepTitleCentered
         rightIcon="dropdown"
         nativeGlass
         onPress={() => setVisible(true)}
       />
-      <Modal
+      <FormScreen
         visible={visible}
-        animationType="slide"
-        presentationStyle="fullScreen"
-        backdropColor={palette.background}
-        onRequestClose={() => setVisible(false)}
+        onBack={() => setVisible(false)}
       >
         {visible && (
-          <SafeAreaProvider style={[styles.screen, { backgroundColor: palette.background }]}>
+          <SafeAreaProvider style={[styles.screen, { backgroundColor: colors.background }]}>
             <ScreenBackground>
               <FormHeader title={label} onBack={() => setVisible(false)} disabled={false} />
               <SafeAreaView edges={['left', 'right', 'bottom']} style={styles.screen}>
@@ -56,20 +52,20 @@ export function CurrencyPickerButton({ label, currency, onCurrencyChange }: Prop
                       style={({ pressed }) => [
                         styles.option,
                         {
-                          backgroundColor: palette.card,
-                          borderColor: currency === code ? palette.accent : palette.border,
+                          backgroundColor: colors.surface,
+                          borderColor: currency === code ? colors.accent : colors.border,
                           opacity: pressed ? 0.75 : 1,
                         },
                       ]}
                     >
-                      <Text style={[styles.label, { color: palette.text }]}>{code} · {CURRENCY_SYMBOLS[code]}</Text>
-                      <Text style={{ color: palette.accent }}>{currency === code ? '✓' : ''}</Text>
+                      <Text style={[styles.label, { color: colors.textPrimary }]}>{code} · {CURRENCY_SYMBOLS[code]}</Text>
+                      <Text style={{ color: colors.accent }}>{currency === code ? '✓' : ''}</Text>
                     </Pressable>
                   ))}
                 </ScrollView>
                 <View style={styles.actions}>
                   <AppButton
-                    title={translations.cancel}
+                    title={translations.common.cancel}
                     keepTitleCentered
                     rightIcon="cancel"
                     nativeGlass
@@ -80,7 +76,7 @@ export function CurrencyPickerButton({ label, currency, onCurrencyChange }: Prop
             </ScreenBackground>
           </SafeAreaProvider>
         )}
-      </Modal>
+      </FormScreen>
     </>
   );
 }

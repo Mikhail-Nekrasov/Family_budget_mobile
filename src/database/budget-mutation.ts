@@ -1,12 +1,16 @@
 import type { SQLiteDatabase } from 'expo-sqlite';
 
-const listeners = new WeakMap<SQLiteDatabase, () => void>();
+const listeners = new WeakMap<SQLiteDatabase, Set<() => void>>();
 
 export function subscribeToBudgetMutations(database: SQLiteDatabase, listener: () => void) {
-  listeners.set(database, listener);
-  return () => {
-    if (listeners.get(database) === listener) listeners.delete(database);
-  };
+  const subscribers = listeners.get(database) ?? new Set<() => void>();
+  listeners.set(database, subscribers);
+  subscribers.add(listener);
+  return () => { subscribers.delete(listener); };
+}
+
+export function publishBudgetMutation(database: SQLiteDatabase) {
+  listeners.get(database)?.forEach((listener) => listener());
 }
 
 export async function runBudgetMutation(
@@ -14,5 +18,5 @@ export async function runBudgetMutation(
   mutate: Parameters<SQLiteDatabase['withExclusiveTransactionAsync']>[0],
 ) {
   await database.withExclusiveTransactionAsync(mutate);
-  listeners.get(database)?.();
+  publishBudgetMutation(database);
 }

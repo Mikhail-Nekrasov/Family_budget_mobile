@@ -8,15 +8,16 @@ import { useLanguage } from '@/hooks/use-language';
 export function ConflictIconPreview({ kind, iconKey, iconColor, color }: {
   kind: 'account' | 'category'; iconKey?: string | null; iconColor?: string | null; color: string;
 }) {
-  const { language, translations } = useLanguage();
+  const { translations } = useLanguage();
   const custom = CATEGORY_ICON_SECTIONS.flatMap((section) => [...section.icons])
     .find((icon) => icon.key === iconKey);
   const standard = DEFAULT_CATEGORIES.find((item) => item.iconKey === iconKey);
-  const accountName = iconKey && Object.hasOwn(translations.accountIcons, iconKey)
-    ? translations.accountIcons[iconKey as keyof typeof translations.accountIcons] : iconKey;
+  const accountName = iconKey && Object.hasOwn(translations.icons.accountIcons, iconKey)
+    ? translations.icons.accountIcons[iconKey as keyof typeof translations.icons.accountIcons] : iconKey;
   const name = kind === 'account' ? accountName ?? ''
-    : custom?.label[language] ?? (standard ? translations.defaultCategories[standard.key] : iconKey ?? '');
-  const none = { en: 'No color', ru: 'Без цвета', fi: 'Ei väriä' , fr: "Sans couleur", es: "Sin color" , vi: "Không có màu" }[language];
+    : custom ? translations.icons.extraLabels[custom.key]
+      : standard ? translations.categories.defaultCategories[standard.key] : iconKey ?? '';
+  const none = translations.icons.noColor;
   return (
     <View style={{ gap: 8 }}>
       {iconKey ? <IconBadge kind={kind} iconKey={iconKey} color={iconColor ?? null} /> : (

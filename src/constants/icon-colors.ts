@@ -40,6 +40,23 @@ export const QUICK_ACCOUNT_ICON_COLORS = [
   ACCOUNT_ICON_COLOR_ROWS[6][4],
 ] as const;
 
+export const GROUP_ICON_COLOR_ROWS = [
+  ['#FFD9CC', '#FFAD94', '#F67D5B', '#E75A39', '#C94127', '#942919'],
+  ['#FFE6B9', '#FFCA71', '#F4AB3B', '#DF8B12', '#B76B0B', '#874B08'],
+  ['#F3F4A8', '#DBE66A', '#B9CC3C', '#93AF1C', '#708B13', '#53670C'],
+  ['#D0F8DB', '#91E8AE', '#57CF87', '#2BB566', '#168F4E', '#0B6A37'],
+  ['#BEF7F1', '#75E9E0', '#37D1CB', '#15ADAC', '#0A858B', '#075E67'],
+  ['#D3E4FF', '#A7C7FF', '#739FF9', '#487CE8', '#295BC6', '#193F99'],
+  ['#E8DAFF', '#CEB0FF', '#B28AF8', '#925FEA', '#763EC6', '#572A98'],
+  ['#FFD8EE', '#FBAFDC', '#F47BBB', '#DE519B', '#B92D7B', '#8B1E59'],
+  ['#E1EAF1', '#B9CCDA', '#8BA9BD', '#63869E', '#45677E', '#2E4C60'],
+] as const;
+
+export const QUICK_GROUP_ICON_COLORS = [
+  GROUP_ICON_COLOR_ROWS[4][5], GROUP_ICON_COLOR_ROWS[0][4],
+  GROUP_ICON_COLOR_ROWS[5][4], GROUP_ICON_COLOR_ROWS[7][4],
+] as const;
+
 const DEFAULT_CATEGORY_COLORS = {
   groceries: '#397B55',
   restaurants: '#6D9C4C',

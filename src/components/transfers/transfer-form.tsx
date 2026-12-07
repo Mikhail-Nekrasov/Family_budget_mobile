@@ -1,3 +1,4 @@
+import { useThemeColors } from '@/hooks/use-theme-colors';
 import { FormHeader } from '@/components/form-header';
 import { useSQLiteContext } from 'expo-sqlite';
 import { useEffect, useRef, useState } from 'react';
@@ -10,7 +11,6 @@ import {
   StyleSheet,
   Text,
   TextInput,
-  useColorScheme,
   View,
 } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -74,7 +74,7 @@ export function TransferForm({ accounts, initialSelection, transfer, onSavingCha
   const bottomInset = useSafeAreaInsets().bottom;
   const database = useSQLiteContext();
   const { translations } = useLanguage();
-  const dark = useColorScheme() === 'dark';
+  const colors = useThemeColors();
   const [selection, setSelection] = useState(initialSelection);
   const [expanded, setExpanded] = useState<keyof TransferSelection | null>(null);
   const [amount, setAmount] = useState(() => transfer
@@ -145,12 +145,8 @@ export function TransferForm({ accounts, initialSelection, transfer, onSavingCha
       )
       : '';
 
-
-  const palette = dark
-    ? { card: '#1C2432', text: '#F0F3FA', border: '#333F52' }
-    : { card: '#FFFFFF', text: '#192238', border: '#E0E5EE' };
   const inputStyle = [styles.input, {
-    backgroundColor: palette.card, color: palette.text, borderColor: palette.border,
+    backgroundColor: colors.surface, color: colors.textPrimary, borderColor: colors.border,
   }];
 
   function changeQuote(field: 'target' | 'rate', value: string) {
@@ -175,13 +171,13 @@ export function TransferForm({ accounts, initialSelection, transfer, onSavingCha
       if (request !== rateRequest.current) return;
 
       if (currentRate == null) {
-        showFieldError('rate', translations.ratesUnavailable);
+        showFieldError('rate', translations.exchangeRates.ratesUnavailable);
         return;
       }
       changeQuote('rate', formatRate(currentRate));
     } catch {
       if (request === rateRequest.current) {
-        showFieldError('rate', translations.ratesUnavailable);
+        showFieldError('rate', translations.exchangeRates.ratesUnavailable);
       }
     } finally {
       fetchingRate.current = false;
@@ -192,22 +188,22 @@ export function TransferForm({ accounts, initialSelection, transfer, onSavingCha
   async function save() {
     if (savingRef.current || fetchingRate.current) return;
     if (!from || !to || from.syncId === to.syncId) {
-      showFieldError('accounts', translations.transferAccountsRequired);
+      showFieldError('accounts', translations.transfers.transferAccountsRequired);
       return;
     }
 
     if (amountMinor === null) {
-      showFieldError('amount', translations.invalidAmount);
+      showFieldError('amount', translations.common.invalidAmount);
       return;
     }
 
     if (crossCurrency && targetAmountMinor === null) {
-      showFieldError('targetAmount', translations.invalidAmount);
+      showFieldError('targetAmount', translations.common.invalidAmount);
       return;
     }
 
     if (!isEntryDateAllowed(dateTime)) {
-      showFormError(translations.entryDateInvalid(MIN_PERIOD_YEAR));
+      showFormError(translations.entries.entryDateInvalid(MIN_PERIOD_YEAR));
       return;
     }
 
@@ -235,7 +231,7 @@ export function TransferForm({ accounts, initialSelection, transfer, onSavingCha
         await run();
       } catch (error) {
         console.warn('Failed to change transfer', error);
-        showFormError(action === 'delete' ? translations.deleteTransferError : translations.saveTransferError);
+        showFormError(action === 'delete' ? translations.transfers.deleteTransferError : translations.transfers.saveTransferError);
         return;
       }
 
@@ -253,10 +249,10 @@ export function TransferForm({ accounts, initialSelection, transfer, onSavingCha
 
     Keyboard.dismiss();
     setExpanded(null);
-    Alert.alert('', translations.deleteTransferConfirmation, [
-      { text: translations.cancel, style: 'cancel' },
+    Alert.alert(translations.transfers.deleteTransferConfirmation, undefined, [
+      { text: translations.common.cancel, style: 'cancel' },
       {
-        text: translations.deleteTransfer,
+        text: translations.common.confirmAction,
         style: 'destructive',
         onPress: () => void mutate('delete', () => deleteTransfer(database, transfer.syncId)),
       },
@@ -266,19 +262,19 @@ export function TransferForm({ accounts, initialSelection, transfer, onSavingCha
   return (
     <ScreenBackground>
       <SafeAreaView edges={['left', 'right', 'bottom']} style={styles.screen} {...outsideTapHandlers}>
-        <FormHeader title={transfer ? translations.editTransfer : translations.newTransfer} onBack={onCancel} disabled={saving} />
+        <FormHeader title={transfer ? translations.transfers.editTransfer : translations.transfers.newTransfer} onBack={onCancel} disabled={saving} />
         <KeyboardAvoidingView style={styles.screen} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
           <ScrollView style={styles.screen} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag">
 
             {(['fromId', 'toId'] as const).map((field) => {
               const isSource = field === 'fromId';
-              const label = isSource ? translations.transferFrom : translations.transferTo;
+              const label = isSource ? translations.transfers.transferFrom : translations.transfers.transferTo;
               const excludedId = isSource ? selection.toId : selection.fromId;
               const originalId = isSource ? transfer?.fromAccountSyncId : transfer?.toAccountSyncId;
 
               return (
                 <View key={field} style={styles.field}>
-                  <Text style={[styles.label, { color: palette.text }]}>{label}</Text>
+                  <Text style={[styles.label, { color: colors.textPrimary }]}>{label}</Text>
                   <AccountSelect
                     label={label}
                     accounts={accounts.filter((account) => account.syncId !== excludedId &&
@@ -306,12 +302,12 @@ export function TransferForm({ accounts, initialSelection, transfer, onSavingCha
             <FieldError message={errors.accounts} />
 
             <View style={styles.field}>
-              <Text style={[styles.label, { color: palette.text }]}>
-                {crossCurrency ? translations.transferDebit : translations.entryAmount}
+              <Text style={[styles.label, { color: colors.textPrimary }]}>
+                {crossCurrency ? translations.transfers.transferDebit : translations.entries.entryAmount}
                 {from ? ` · ${from.currencyCode}` : ''}
               </Text>
               <TextInput
-                accessibilityLabel={crossCurrency ? translations.transferDebit : translations.entryAmount}
+                accessibilityLabel={crossCurrency ? translations.transfers.transferDebit : translations.entries.entryAmount}
                 selection={amountCaret}
                 onFocus={() => placeInitialCaret('amount', amount)}
                 value={formatAmountInput(amount)}
@@ -325,11 +321,11 @@ export function TransferForm({ accounts, initialSelection, transfer, onSavingCha
 
             {crossCurrency && (
               <View style={styles.field}>
-                <Text style={[styles.label, { color: palette.text }]}>
-                  {translations.transferCredit} · {to?.currencyCode}
+                <Text style={[styles.label, { color: colors.textPrimary }]}>
+                  {translations.transfers.transferCredit} · {to?.currencyCode}
                 </Text>
                 <TextInput
-                  accessibilityLabel={translations.transferCredit}
+                  accessibilityLabel={translations.transfers.transferCredit}
                   selection={targetCaret}
                   onFocus={() => placeInitialCaret('target', targetAmount)}
                   value={formatAmountInput(targetAmount)}
@@ -339,13 +335,13 @@ export function TransferForm({ accounts, initialSelection, transfer, onSavingCha
                   style={inputStyle}
                 />
                 <FieldError message={errors.targetAmount} />
-                <Text style={[styles.or, { color: palette.text }]}>{translations.transferOr}</Text>
-                <Text style={[styles.label, styles.rateLabel, { color: palette.text }]}>
-                  {translations.transferRate}
+                <Text style={[styles.or, { color: colors.textPrimary }]}>{translations.transfers.transferOr}</Text>
+                <Text style={[styles.label, styles.rateLabel, { color: colors.textPrimary }]}>
+                  {translations.transfers.transferRate}
                 </Text>
                 <View style={styles.rateRow}>
                   <TextInput
-                    accessibilityLabel={translations.transferRate}
+                    accessibilityLabel={translations.transfers.transferRate}
                     selection={rateCaret}
                     onFocus={() => placeInitialCaret('rate', rate)}
                     value={formatAmountInput(rate)}
@@ -356,7 +352,7 @@ export function TransferForm({ accounts, initialSelection, transfer, onSavingCha
                   />
                   <View style={styles.rateButton}>
                     <AppButton
-                      title={translations.transferCurrentRate}
+                      title={translations.transfers.transferCurrentRate}
                       nativeGlass
                       compact
                       disabled={saving}
@@ -372,9 +368,9 @@ export function TransferForm({ accounts, initialSelection, transfer, onSavingCha
             <EntryDateTime value={dateTime} onChange={setDateTime} disabled={saving} />
 
             <View style={styles.field}>
-              <Text style={[styles.label, { color: palette.text }]}>{translations.description}</Text>
+              <Text style={[styles.label, { color: colors.textPrimary }]}>{translations.common.description}</Text>
               <TextInput
-                accessibilityLabel={translations.description}
+                accessibilityLabel={translations.common.description}
                 value={description}
                 onChangeText={setDescription}
                 editable={!saving}
@@ -387,7 +383,8 @@ export function TransferForm({ accounts, initialSelection, transfer, onSavingCha
         </KeyboardAvoidingView>
           <View style={[styles.actions, { marginBottom: -Math.min(24, bottomInset) }]}>
             <AppButton
-              title={pendingAction === 'save' ? translations.saving : translations.save}
+              title={pendingAction === 'save' ? translations.common.saving : translations.common.save}
+              variant="primary"
               nativeGlass
               rightIcon="check"
               keepTitleCentered
@@ -397,7 +394,7 @@ export function TransferForm({ accounts, initialSelection, transfer, onSavingCha
             />
             {transfer && (
               <AppButton
-                title={translations.deleteTransfer}
+                title={translations.transfers.deleteTransfer}
                 nativeGlass
                 rightIcon="delete"
                 keepTitleCentered
@@ -408,7 +405,7 @@ export function TransferForm({ accounts, initialSelection, transfer, onSavingCha
               />
             )}
             <AppButton
-              title={translations.cancel}
+              title={translations.common.cancel}
               nativeGlass
               rightIcon="cancel"
               keepTitleCentered

@@ -1,10 +1,25 @@
+import { useBudgetAuth } from '@/components/budget-auth';
+import { IconBadge } from '@/components/icons/icon-badge';
+import { OperationAuthorBadge } from '@/components/groups/operation-author-badge';
+import { ActionIcon } from '@/components/icons/action-icon';
+import type { Account } from '@/models/account';
+import { getCurrencySymbol } from '@/utils/format-money';
+import { currencyFractionDigits } from '@/utils/money';
+import { FormScreen } from '@/components/form-screen';
+import { AppButton } from '@/components/app-button';
+import { FormHeader } from '@/components/form-header';
+import { ScreenBackground } from '@/components/screen-background';
 import { useLanguage } from '@/hooks/use-language';
 import { playSelectionFeedback } from '@/utils/haptic-feedback';
 import { useState, type ReactNode } from 'react';
-import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 
-type Option = { id: string; name: string };
+type Option = { id: string; name: string; iconKey?: string; iconColor?: string | null; account?: Account };
+
+export function accountFilterOption(account: Account): Option {
+  return { id: account.syncId, name: account.name, iconKey: account.iconKey, iconColor: account.iconColor, account };
+}
 type PeriodFilter = { label: string; active: boolean; onPress: () => void; onReset: () => void };
 
 type Props = {
@@ -30,10 +45,10 @@ export function HomeFilters({
   periodFilter,
   palette,
 }: Props) {
-  const { translations } = useLanguage();
+  const { user } = useBudgetAuth();
+  const { locale, translations } = useLanguage();
   const [active, setActive] = useState<'accounts' | 'categories' | null>(null);
   const [draft, setDraft] = useState<string[]>([]);
-  const insets = useSafeAreaInsets();
   const options = active === 'accounts'
     ? accountOptions
     : categoryOptions;
@@ -65,8 +80,8 @@ export function HomeFilters({
               style={[styles.chip, { backgroundColor: palette.card, borderColor: accountIds.length ? palette.accent : palette.line }]}>
               <Text style={{ color: palette.text }}>
                 {accountIds.length
-                  ? translations.selectedAccounts(accountIds.length)
-                  : translations.allAccounts} ▾
+                  ? translations.filters.selectedAccounts(accountIds.length)
+                  : translations.filters.allAccounts} ▾
               </Text>
             </Pressable>
             {periodFilter ? (
@@ -85,49 +100,71 @@ export function HomeFilters({
                 style={[styles.chip, { backgroundColor: palette.card, borderColor: categoryIds.length ? palette.accent : palette.line }]}>
                 <Text style={{ color: palette.text }}>
                   {categoryIds.length
-                    ? translations.selectedCategories(categoryIds.length)
-                    : translations.allCategories} ▾
+                    ? translations.filters.selectedCategories(categoryIds.length)
+                    : translations.filters.allCategories} ▾
                 </Text>
               </Pressable>
             )}
           </View>
           {(accountIds.length > 0 || categoryIds.length > 0 || periodFilter?.active) && (
             <Pressable accessibilityRole="button" style={styles.reset} onPress={() => { onAccountsChange([]); onCategoriesChange?.([]); periodFilter?.onReset(); }}>
-              <Text style={{ color: palette.accent }}>{translations.resetFilters}</Text>
+              <Text style={{ color: palette.accent }}>{translations.filters.resetFilters}</Text>
             </Pressable>
           )}
         </>
       )}
-      <Modal visible={active !== null} transparent animationType="slide" onRequestClose={() => setActive(null)}>
-        <View style={styles.overlay}>
-          <Pressable style={styles.backdrop} accessibilityRole="button" accessibilityLabel={translations.closeFilter} onPress={() => setActive(null)} />
-          <View accessibilityViewIsModal style={[styles.sheet, { backgroundColor: palette.card, paddingBottom: insets.bottom + 16 }]}>
-            <View style={styles.heading}>
-              <Text style={[styles.title, { color: palette.text }]}>
-                {active === 'accounts'
-                  ? translations.accounts
-                  : translations.categories}
-              </Text>
-              <Pressable accessibilityRole="button" style={styles.close} onPress={() => setActive(null)}>
-                <Text style={{ color: palette.accent }}>{translations.cancel}</Text>
-              </Pressable>
+      <FormScreen visible={active !== null} onBack={() => setActive(null)}>
+        <ScreenBackground>
+          <FormHeader
+            title={active === 'accounts' ? translations.navigation.accounts : translations.navigation.categories}
+            disabled={false}
+            onBack={() => setActive(null)}
+          />
+          <SafeAreaView edges={['left', 'right', 'bottom']} style={styles.filterScreen}>
+            <Text style={{ color: palette.muted }}>{translations.filters.filterHint}</Text>
+            <View style={styles.bulkActions}>
+              <View style={styles.bulkAction}><AppButton title={translations.filters.selectAll} compact nativeGlass
+                onPress={() => setDraft(options.map(({ id }) => id))} /></View>
+              <View style={styles.bulkAction}><AppButton title={translations.filters.clearAll} compact nativeGlass
+                onPress={() => setDraft([])} /></View>
             </View>
-            <Text style={{ color: palette.muted }}>{translations.filterHint}</Text>
-            <ScrollView style={styles.options}>
-              {options.map((option) => (
-                <Pressable key={option.id} accessibilityRole="checkbox" accessibilityState={{ checked: draft.includes(option.id) }}
-                  onPress={() => toggle(option.id)} style={styles.option}>
-                  <Text style={{ color: palette.text, flex: 1 }}>{option.name}</Text>
-                  <Text style={{ color: palette.accent, fontSize: 22 }}>{draft.includes(option.id) ? '☑' : '□'}</Text>
-                </Pressable>
-              ))}
+            <ScrollView style={styles.options} contentContainerStyle={styles.cards}>
+              {options.map((option) => {
+                const checked = draft.includes(option.id);
+                const account = option.account;
+                const digits = account ? currencyFractionDigits(account.currencyCode) : 0;
+                const foreign = account?.ownerId != null && String(account.ownerId) !== user?.userId;
+                return (
+                  <Pressable key={option.id} accessibilityRole="checkbox" accessibilityState={{ checked }}
+                    onPress={() => toggle(option.id)} style={({ pressed }) => [styles.option, {
+                      backgroundColor: palette.card, borderColor: checked ? palette.accent : palette.line,
+                      opacity: pressed ? 0.75 : 1,
+                    }]}>
+                    {option.iconKey && <View>
+                      <IconBadge kind={active === 'accounts' ? 'account' : 'category'} iconKey={option.iconKey}
+                        color={option.iconColor ?? palette.line} size={38} />
+                      {foreign && <OperationAuthorBadge id={account.ownerId} name={account.ownerUsername} />}
+                    </View>}
+                    <Text style={[styles.optionName, { color: palette.text }]} numberOfLines={2}>{option.name}</Text>
+                    {foreign && account.ownerUsername && <Text style={[styles.owner, { color: palette.muted }]}
+                      numberOfLines={2}>{account.ownerUsername}</Text>}
+                    {account && <View style={styles.optionBalance}>
+                      <Text style={{ color: palette.text, flexShrink: 1 }} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75}>
+                        {account.balanceVisible === false ? `****** ${getCurrencySymbol(account.currencyCode)}` : new Intl.NumberFormat(locale, { minimumFractionDigits: digits, maximumFractionDigits: digits }).format(account.balanceMinor / 10 ** digits)}
+                      </Text>
+                      <Text style={{ color: palette.muted }}>{account.currencyCode}</Text>
+                    </View>}
+                    <View style={[styles.checkbox, { borderColor: checked ? palette.accent : palette.line }]}>
+                      {checked && <ActionIcon name="check" color={palette.accent} size={16} />}
+                    </View>
+                  </Pressable>
+                );
+              })}
             </ScrollView>
-            <Pressable accessibilityRole="button" onPress={apply} style={[styles.apply, { borderColor: palette.accent }]}>
-              <Text style={{ color: palette.accent, fontWeight: '600' }}>{translations.apply}</Text>
-            </Pressable>
-          </View>
-        </View>
-      </Modal>
+            <AppButton title={translations.common.apply} rightIcon="check" nativeGlass onPress={apply} />
+          </SafeAreaView>
+        </ScreenBackground>
+      </FormScreen>
     </>
   );
 }
@@ -140,13 +177,15 @@ const styles = StyleSheet.create({
   },
   chip: { flex: 1, borderWidth: 1, borderRadius: 20, minHeight: 44, paddingHorizontal: 10, justifyContent: 'center', alignItems: 'center' },
   reset: { minHeight: 44, justifyContent: 'center', alignSelf: 'flex-start' },
-  overlay: { flex: 1, justifyContent: 'flex-end', backgroundColor: '#00000066' },
-  backdrop: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0 },
-  sheet: { maxHeight: '75%', borderTopLeftRadius: 24, borderTopRightRadius: 24, padding: 20 },
-  heading: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  title: { fontSize: 20, fontWeight: '600' },
-  close: { minHeight: 44, justifyContent: 'center' },
+  filterScreen: { flex: 1, paddingHorizontal: 20, paddingTop: 16, paddingBottom: 8 },
   options: { marginVertical: 12 },
-  option: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 48 },
-  apply: { minHeight: 48, borderWidth: 1, borderRadius: 14, alignItems: 'center', justifyContent: 'center' },
+  bulkActions: { flexDirection: 'row', gap: 8, marginTop: 12 },
+  bulkAction: { flex: 1 },
+  cards: { gap: 6 },
+  option: { flexDirection: 'row', alignItems: 'center', gap: 9, minHeight: 62, paddingHorizontal: 12,
+    paddingVertical: 8, borderRadius: 16, borderWidth: 1 },
+  optionName: { flex: 1 },
+  owner: { maxWidth: '22%', flexShrink: 1, fontSize: 13 },
+  optionBalance: { flexDirection: 'row', alignItems: 'center', gap: 4, maxWidth: '38%' },
+  checkbox: { width: 23, height: 23, borderRadius: 6, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
 });

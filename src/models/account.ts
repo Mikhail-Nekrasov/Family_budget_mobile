@@ -4,6 +4,10 @@ export type Account = {
   serverVersion: number | null;
 
   name: string;
+  ownerId?: number;
+  ownerUsername?: string;
+  balanceVisible?: boolean;
+  filterAvailable?: boolean;
   description: string | null;
 
   currencyCode: string;

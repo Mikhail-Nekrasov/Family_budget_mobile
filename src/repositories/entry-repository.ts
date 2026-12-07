@@ -275,7 +275,7 @@ export async function createEntry(
         entityType: 'ENTRY',
         entitySyncId: entry.syncId,
         operation: 'CREATE',
-        payload: entrySyncPayload(entry),
+        payload: { ...entrySyncPayload(entry), creationEventTime: new Date().toISOString() },
         expectedServerVersion: null,
       });
     },

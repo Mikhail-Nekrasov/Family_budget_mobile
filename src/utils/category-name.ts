@@ -9,7 +9,7 @@ export function getCategoryName(category: Category, language: Language): string 
   if (override !== undefined) {
     return override;
   }
-  const names = languages[language].messages.defaultCategories;
+  const names = languages[language].messages.categories.defaultCategories;
   return Object.prototype.hasOwnProperty.call(names, category.defaultKey)
     ? names[category.defaultKey as keyof typeof names]
     : category.name;

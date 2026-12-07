@@ -1,8 +1,8 @@
+import { useThemeColors } from '@/hooks/use-theme-colors';
 import {
     StyleSheet,
     Text,
-    useColorScheme,
-} from 'react-native';
+    } from 'react-native';
 
 type FieldErrorProps = {
   message?: string;
@@ -11,7 +11,7 @@ type FieldErrorProps = {
 export function FieldError({
   message,
 }: FieldErrorProps) {
-  const dark = useColorScheme() === 'dark';
+  const colors = useThemeColors();
 
   if (!message) {
     return null;
@@ -22,7 +22,7 @@ export function FieldError({
       accessibilityRole="alert"
       style={[
         styles.message,
-        { color: dark ? '#FF8A80' : '#C62828' },
+        { color: colors.danger },
       ]}
     >
       {message}

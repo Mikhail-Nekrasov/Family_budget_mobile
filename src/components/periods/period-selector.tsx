@@ -1,5 +1,7 @@
+import { FormScreen } from '@/components/form-screen';
+import { useThemeColors } from '@/hooks/use-theme-colors';
 import { useMemo, useState } from 'react';
-import { Modal, Pressable, ScrollView, StyleSheet, Text, useColorScheme, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 
 import { AppButton } from '@/components/app-button';
@@ -53,37 +55,31 @@ function rangeFromPeriod(period: EntryPeriod): Extract<EntryPeriod, { kind: 'ran
 }
 
 export function PeriodSelector(props: Props) {
-  const dark = useColorScheme() === 'dark';
-  const background = dark ? '#111722' : '#F5F6F9';
+  const colors = useThemeColors();
+  const background = colors.background;
   return (
-    <Modal
+    <FormScreen
       visible={props.visible}
-      animationType="slide"
-      presentationStyle="fullScreen"
-      backdropColor={background}
-      onRequestClose={props.onCancel}
+      onBack={props.onCancel}
     >
       {props.visible && (
         <SafeAreaProvider style={{ flex: 1, backgroundColor: background }}>
           <PeriodForm {...props} />
         </SafeAreaProvider>
       )}
-    </Modal>
+    </FormScreen>
   );
 }
 
 function PeriodForm({ value, type, rangeOnly = false, onApply, onCancel }: Props) {
   const { translations, locale } = useLanguage();
-  const dark = useColorScheme() === 'dark';
+  const colors = useThemeColors();
   const [draft, setDraft] = useState<EntryPeriod>(() => rangeOnly ? rangeFromPeriod(value) : value);
   const [stage, setStage] = useState<PickerStage>(null);
   const [year, setYear] = useState(() => anchorDate(value).getFullYear());
   const [month, setMonth] = useState(() => anchorDate(value).getMonth());
   const [calendarDate, setCalendarDate] = useState(() => anchorDate(value));
   const { errors, clearError, showFieldError } = useFormErrors<'range'>();
-  const palette = dark
-    ? { card: '#1C2432', text: '#F0F3FA', muted: '#A8B3C5', border: '#333F52', accent: '#A0B8FF', error: '#FF8A80' }
-    : { card: '#FFFFFF', text: '#192238', muted: '#6C7890', border: '#E0E5EE', accent: '#365BBC', error: '#C62828' };
 const [today] = useState(() => new Date());
 
 const currentYear = Math.min(
@@ -113,12 +109,12 @@ const selectedMonth = Math.min(month, lastMonth);
   }, [locale, lastMonth]);
 
   const modes = [
-    { value: 'day', label: translations.periodDay },
-    { value: 'week', label: translations.periodWeek },
-    { value: 'month', label: translations.periodMonth },
-    { value: 'year', label: translations.periodYear },
-    { value: 'range', label: translations.periodCustom },
-    { value: 'all', label: translations.periodAllTime },
+    { value: 'day', label: translations.periods.periodDay },
+    { value: 'week', label: translations.periods.periodWeek },
+    { value: 'month', label: translations.periods.periodMonth },
+    { value: 'year', label: translations.periods.periodYear },
+    { value: 'range', label: translations.periods.periodCustom },
+    { value: 'all', label: translations.periods.periodAllTime },
   ] as const;
 
   function openWheel(next: 'month' | 'year') {
@@ -169,7 +165,7 @@ const selectedMonth = Math.min(month, lastMonth);
       if (!isEntryDateAllowed(calendarDate)) {
         showFieldError(
           'range',
-          translations.entryDateInvalid(MIN_PERIOD_YEAR),
+          translations.entries.entryDateInvalid(MIN_PERIOD_YEAR),
         );
         return;
       }
@@ -201,31 +197,31 @@ const selectedMonth = Math.min(month, lastMonth);
 
   function apply() {
     if (draft.kind === 'range' && draft.through > localDateKey(new Date())) {
-      showFieldError('range', translations.periodFutureNotAllowed);
+      showFieldError('range', translations.periods.periodFutureNotAllowed);
       return;
     }
     try {
       periodBounds(draft);
     } catch {
-      showFieldError('range', translations.periodInvalidRange);
+      showFieldError('range', translations.periods.periodInvalidRange);
       return;
     }
     onApply(draft);
   }
 
   const title = stage === 'day'
-    ? translations.periodDay
+    ? translations.periods.periodDay
     : stage === 'week'
-      ? translations.periodWeek
+      ? translations.periods.periodWeek
       : stage === 'from'
-        ? translations.periodFrom
+        ? translations.periods.periodFrom
         : stage === 'through'
-          ? translations.periodThrough
+          ? translations.periods.periodThrough
           : stage === 'month'
-            ? translations.periodMonth
+            ? translations.periods.periodMonth
             : stage === 'year'
-              ? translations.periodYear
-              : translations.periodTitle;
+              ? translations.periods.periodYear
+              : translations.periods.periodTitle;
 
   function formatDate(date: string): string {
     return formatCalendarDate(
@@ -237,13 +233,13 @@ const selectedMonth = Math.min(month, lastMonth);
   return (
     <ScreenBackground>
       <SafeAreaView style={styles.screen}>
-        <Text style={[styles.title, { color: palette.text }]}>{title}</Text>
+        <Text style={[styles.title, { color: colors.textPrimary }]}>{title}</Text>
         {stage === 'month' || stage === 'year' ? (
           <View style={styles.wheels}>
             {stage === 'month' && (
               <PeriodWheel
                 key={months.length}
-                label={translations.periodMonth}
+                label={translations.periods.periodMonth}
                 options={months}
                 value={selectedMonth}
                 onChange={setMonth}
@@ -251,7 +247,7 @@ const selectedMonth = Math.min(month, lastMonth);
               />
             )}
             <PeriodWheel
-              label={translations.periodYear}
+              label={translations.periods.periodYear}
               options={years}
               value={year}
               onChange={setYear}
@@ -276,7 +272,7 @@ const selectedMonth = Math.min(month, lastMonth);
               <Text
                 style={[
                   styles.summary,
-                  { color: palette.muted },
+                  { color: colors.textSecondary },
                 ]}
               >
                 {formatEntryPeriod(
@@ -285,7 +281,7 @@ const selectedMonth = Math.min(month, lastMonth);
                     date: localDateKey(calendarDate),
                   },
                   locale,
-                  translations.periodAllTime,
+                  translations.periods.periodAllTime,
                 )}
               </Text>
             )}
@@ -293,10 +289,10 @@ const selectedMonth = Math.min(month, lastMonth);
         ) : (
           <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
             {type !== 'SUMMARY' && (
-              <Text style={[styles.description, { color: palette.text }]}>
+              <Text style={[styles.description, { color: colors.textPrimary }]}>
                 {type === 'TRANSFER'
-                  ? translations.periodTransfersFor
-                  : type === 'EXPENSE' ? translations.periodExpensesFor : translations.periodIncomeFor}
+                  ? translations.periods.periodTransfersFor
+                  : type === 'EXPENSE' ? translations.periods.periodExpensesFor : translations.periods.periodIncomeFor}
               </Text>
             )}
             {!rangeOnly && modes.map((mode) => (
@@ -326,14 +322,14 @@ const selectedMonth = Math.min(month, lastMonth);
                 style={({ pressed }) => [
                   styles.option,
                   {
-                    backgroundColor: palette.card,
-                    borderColor: draft.kind === mode.value ? palette.accent : palette.border,
+                    backgroundColor: colors.surface,
+                    borderColor: draft.kind === mode.value ? colors.accent : colors.border,
                     opacity: pressed ? 0.75 : 1,
                   },
                 ]}
               >
-                <Text style={[styles.optionLabel, { color: palette.text }]}>{mode.label}</Text>
-                <Text accessible={false} style={{ color: palette.accent }}>{draft.kind === mode.value ? '✓' : ''}</Text>
+                <Text style={[styles.optionLabel, { color: colors.textPrimary }]}>{mode.label}</Text>
+                <Text accessible={false} style={{ color: colors.accent }}>{draft.kind === mode.value ? '✓' : ''}</Text>
               </Pressable>
             ))}
             {draft.kind === 'range' && (
@@ -341,7 +337,7 @@ const selectedMonth = Math.min(month, lastMonth);
                 {(['from', 'through'] as const).map((field) => (
                   <AppButton
                     key={field}
-                    title={`${field === 'from' ? translations.periodFrom : translations.periodThrough}: ${formatDate(draft[field])}`}
+                    title={`${field === 'from' ? translations.periods.periodFrom : translations.periods.periodThrough}: ${formatDate(draft[field])}`}
                     keepTitleCentered
                     rightIcon="calendar"
                     nativeGlass
@@ -350,12 +346,12 @@ const selectedMonth = Math.min(month, lastMonth);
                 ))}
               </View>
             )}
-            <Text style={[styles.summary, { color: palette.muted }]}>
-              {formatEntryPeriod(draft, locale, translations.periodAllTime)}
+            <Text style={[styles.summary, { color: colors.textSecondary }]}>
+              {formatEntryPeriod(draft, locale, translations.periods.periodAllTime)}
             </Text>
             {rangeOnly && (
               <AppButton
-                title={translations.periodAllTime}
+                title={translations.periods.periodAllTime}
                 keepTitleCentered
                 nativeGlass
                 onPress={() => onApply({ kind: 'all' })}
@@ -366,14 +362,14 @@ const selectedMonth = Math.min(month, lastMonth);
         )}
         <View style={styles.actions}>
           <AppButton
-            title={stage === null ? translations.periodShow : translations.select}
+            title={stage === null ? translations.periods.periodShow : translations.common.select}
             keepTitleCentered
             rightIcon="check"
             nativeGlass
             onPress={stage === null ? apply : selectPicker}
           />
           <AppButton
-            title={translations.cancel}
+            title={translations.common.cancel}
             keepTitleCentered
             rightIcon="cancel"
             nativeGlass

@@ -1,3 +1,4 @@
+import { publishBudgetMutation } from '@/database/budget-mutation';
 import type { SQLiteDatabase } from 'expo-sqlite';
 
 import {
@@ -43,4 +44,5 @@ export async function setPrimaryCurrency(
   if (result.changes !== 1) {
     throw new Error('Primary currency could not be saved');
   }
+  publishBudgetMutation(database);
 }

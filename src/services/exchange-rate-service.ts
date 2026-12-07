@@ -10,6 +10,7 @@ import {
 
 const RETRY_DELAY_MS = 5 * 60 * 1000;
 const downloads = new WeakMap<SQLiteDatabase, Promise<ExchangeRateSnapshot>>();
+const checkedToday = new WeakMap<SQLiteDatabase, { day: string; snapshot: ExchangeRateSnapshot }>();
 const dailyChecks = new WeakMap<SQLiteDatabase, Promise<ExchangeRateSnapshot | null>>();
 const nextAttempt = new WeakMap<SQLiteDatabase, number>();
 
@@ -29,7 +30,9 @@ export async function downloadExchangeRates(
   const task = (async () => {
     try {
       const snapshot = await fetchExchangeRateSnapshot();
-      await saveExchangeRateSnapshot(database, snapshot);
+      const checkedAt = new Date();
+      await saveExchangeRateSnapshot(database, snapshot, checkedAt.toISOString());
+      checkedToday.set(database, { day: localDay(checkedAt), snapshot });
       nextAttempt.delete(database);
       return snapshot;
     } catch (error) {
@@ -50,6 +53,8 @@ export async function downloadExchangeRates(
 export async function ensureDailyExchangeRates(
   database: SQLiteDatabase,
 ): Promise<ExchangeRateSnapshot | null> {
+  const known = checkedToday.get(database);
+  if (known?.day === localDay(new Date())) return known.snapshot;
   const pending = dailyChecks.get(database);
   if (pending) {
     return pending;
@@ -60,6 +65,7 @@ export async function ensureDailyExchangeRates(
     const checked = cached?.checkedAt ? new Date(cached.checkedAt) : null;
     if (checked && Number.isFinite(checked.getTime()) && checked <= now &&
         localDay(checked) === localDay(now)) {
+      if (cached) checkedToday.set(database, { day: localDay(now), snapshot: cached.snapshot });
       return cached?.snapshot ?? null;
     }
     if (Date.now() < (nextAttempt.get(database) ?? 0)) {

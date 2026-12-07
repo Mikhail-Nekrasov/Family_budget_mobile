@@ -1,3 +1,5 @@
+import { OperationAuthorBadge } from '@/components/groups/operation-author-badge';
+import { useThemeColors } from '@/hooks/use-theme-colors';
 import {
   Keyboard,
   Pressable,
@@ -5,13 +7,12 @@ import {
   StyleSheet,
   Text,
   View,
-  useColorScheme,
 } from 'react-native';
 
 import { IconBadge } from '@/components/icons/icon-badge';
 import { useLanguage } from '@/hooks/use-language';
 import type { Account } from '@/models/account';
-import { formatMoney } from '@/utils/format-money';
+import { formatMoney, getCurrencySymbol } from '@/utils/format-money';
 import { playSelectionFeedback } from '@/utils/haptic-feedback';
 
 type AccountSelectProps = {
@@ -20,6 +21,7 @@ type AccountSelectProps = {
   label?: string;
   onChange: (syncId: string) => void;
   disabled?: boolean;
+  showBalance?: boolean;
   expanded: boolean;
   onExpandedChange: (expanded: boolean) => void;
   onTouchInside: () => void;
@@ -31,41 +33,36 @@ export function AccountSelect({
   label,
   onChange,
   disabled = false,
+  showBalance = true,
   expanded,
   onExpandedChange,
   onTouchInside,
 }: AccountSelectProps) {
   const { translations, locale } = useLanguage();
-  const dark = useColorScheme() === 'dark';
-
-  const palette = dark
-    ? {
-        card: '#1C2432',
-        text: '#F0F3FA',
-        muted: '#A8B3C5',
-        border: '#333F52',
-        accent: '#A0B8FF',
-        selected: 'rgba(160, 184, 255, 0.12)',
-      }
-    : {
-        card: '#FFFFFF',
-        text: '#192238',
-        muted: '#6C7890',
-        border: '#E0E5EE',
-        accent: '#365BBC',
-        selected: 'rgba(54, 91, 188, 0.08)',
-      };
+  const colors = useThemeColors();
 
   const selectedAccount = accounts.find(
     (account) => account.syncId === value,
   );
 
   function formatBalance(account: Account): string {
+    if (account.balanceVisible === false) return `****** ${getCurrencySymbol(account.currencyCode)}`;
     return formatMoney(
       account.balanceMinor,
       account.currencyCode,
       locale,
     );
+  }
+
+  function accountName(account: Account) {
+    return account.ownerUsername ? `${account.name} (${account.ownerUsername})` : account.name;
+  }
+
+  function accountIcon(account: Account) {
+    return <View>
+      <IconBadge kind="account" iconKey={account.iconKey} color={account.iconColor} size={32} />
+      <OperationAuthorBadge id={account.ownerId} name={account.ownerUsername} />
+    </View>;
   }
 
   function selectAccount(syncId: string) {
@@ -80,8 +77,8 @@ export function AccountSelect({
         accessibilityRole="button"
         accessibilityLabel={
           selectedAccount
-            ? `${label ?? translations.entryAccount}: ${selectedAccount.name}, ${selectedAccount.currencyCode}`
-            : label ?? translations.selectAccount
+            ? `${label ?? translations.accounts.entryAccount}: ${selectedAccount.name}, ${selectedAccount.currencyCode}`
+            : label ?? translations.accounts.selectAccount
         }
         accessibilityState={{
           expanded: expanded && !disabled,
@@ -95,36 +92,29 @@ export function AccountSelect({
         style={({ pressed }) => [
           styles.field,
           {
-            backgroundColor: palette.card,
-            borderColor: palette.border,
+            backgroundColor: colors.surface,
+            borderColor: colors.border,
             opacity: disabled ? 0.45 : pressed ? 0.75 : 1,
           },
         ]}
       >
-        {selectedAccount && (
-          <IconBadge
-            kind="account"
-            iconKey={selectedAccount.iconKey}
-            color={selectedAccount.iconColor}
-            size={32}
-          />
-        )}
+        {showBalance && selectedAccount && accountIcon(selectedAccount)}
 
         <Text
           numberOfLines={1}
           style={[
             styles.name,
-            { color: palette.text },
+            { color: colors.textPrimary },
           ]}
         >
-          {selectedAccount?.name ?? translations.selectAccount}
+          {selectedAccount ? accountName(selectedAccount) : translations.accounts.selectAccount}
         </Text>
 
         {selectedAccount && (
           <Text
             style={[
               styles.balance,
-              { color: palette.text },
+              { color: colors.textPrimary },
             ]}
           >
             {formatBalance(selectedAccount)}
@@ -135,7 +125,7 @@ export function AccountSelect({
           accessible={false}
           style={[
             styles.arrow,
-            { color: palette.accent },
+            { color: colors.accent },
           ]}
         >
           {expanded && !disabled ? '▴' : '▾'}
@@ -150,8 +140,8 @@ export function AccountSelect({
           style={[
             styles.dropdown,
             {
-              backgroundColor: palette.card,
-              borderColor: palette.border,
+              backgroundColor: colors.surface,
+              borderColor: colors.border,
             },
           ]}
         >
@@ -163,7 +153,7 @@ export function AccountSelect({
                 key={account.syncId}
                 accessibilityRole="radio"
                 accessibilityLabel={
-                  `${account.name}, ${account.currencyCode}`
+                  `${accountName(account)}, ${account.currencyCode}`
                 }
                 accessibilityState={{ checked: selected }}
                 onPress={() => selectAccount(account.syncId)}
@@ -171,18 +161,13 @@ export function AccountSelect({
                   styles.option,
                   {
                     backgroundColor: selected
-                      ? palette.selected
+                      ? colors.selectedBackground
                       : 'transparent',
                     opacity: pressed ? 0.75 : 1,
                   },
                 ]}
               >
-                <IconBadge
-                  kind="account"
-                  iconKey={account.iconKey}
-                  color={account.iconColor}
-                  size={32}
-                />
+                {accountIcon(account)}
 
                 <Text
                   numberOfLines={2}
@@ -190,18 +175,18 @@ export function AccountSelect({
                     styles.name,
                     {
                       color: selected
-                        ? palette.accent
-                        : palette.text,
+                        ? colors.accent
+                        : colors.textPrimary,
                     },
                   ]}
                 >
-                  {account.name}
+                  {accountName(account)}
                 </Text>
 
                 <Text
                   style={[
                     styles.balance,
-                    { color: palette.text },
+                    { color: colors.textPrimary },
                   ]}
                 >
                   {formatBalance(account)}
@@ -211,7 +196,7 @@ export function AccountSelect({
                   accessible={false}
                   style={[
                     styles.check,
-                    { color: palette.accent },
+                    { color: colors.accent },
                   ]}
                 >
                   {selected ? '✓' : ''}

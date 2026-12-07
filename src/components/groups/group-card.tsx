@@ -1,0 +1,85 @@
+import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { AccountCardSurface } from '@/components/accounts/account-card';
+import { IconBadge } from '@/components/icons/icon-badge';
+import { AccountIcon } from '@/components/accounts/account-icon';
+import Svg, { Path } from 'react-native-svg';
+import { GROUP_ICON_PATHS, type GroupIconKey } from '@/constants/group-icons';
+import { iconForeground } from '@/constants/icon-colors';
+import { useThemeColors } from '@/hooks/use-theme-colors';
+
+export function Initials({ name, size }: { name: string; size?: number }) {
+  const colors = useThemeColors();
+  const initials = name.trim().split(/\s+/).slice(0, 2).map((part) => Array.from(part)[0]).join('').toLocaleUpperCase();
+  return (
+    <View style={[styles.avatar, size !== undefined && { width: size, height: size, borderRadius: size / 2 }, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+      <Text numberOfLines={1} style={{ color: colors.textPrimary, fontWeight: '600', fontSize: size === undefined ? undefined : size / 2 }}>{initials}</Text>
+    </View>
+  );
+}
+
+export function AvatarStack({ names, icons, iconColors }: { names: string[]; icons?: (string | null)[]; iconColors?: (string | null | undefined)[] }) {
+  const colors = useThemeColors();
+  return (
+    <View style={styles.stack} accessibilityLabel={names.join(', ')}>
+      {names.slice(0, 3).map((name, index) => (
+        <View key={index} style={[index > 0 && (icons ? styles.accountOverlap : styles.overlap), { zIndex: 3 - index }]}>
+          {icons ? (
+            <View style={[styles.account, { backgroundColor: colors.background, borderColor: colors.border }]}>
+              <IconBadge kind="account" iconKey={icons[index] ?? 'cash'} size={30} color={iconColors?.[index] ?? null} />
+            </View>
+          ) : <Initials name={name} />}
+        </View>
+      ))}
+      {names.length > 3 && <Text style={{ color: colors.textSecondary }}>+{names.length - 3}</Text>}
+    </View>
+  );
+}
+
+export function GroupCard({ name, members, onPress, onLongPress, iconKey, iconColor }: { name: string; members: string[]; onPress?: () => void; onLongPress?: () => void; iconKey?: string; iconColor?: string | null }) {
+  const colors = useThemeColors();
+  return (
+    <Pressable accessibilityRole="button" onPress={onPress} onLongPress={onLongPress} delayLongPress={500}
+      style={({ pressed }) => [groupCardLayout, pressed && { opacity: 0.75 }]}>
+      <AccountCardSurface />
+      <View style={[styles.icon, { borderColor: colors.border, backgroundColor: iconColor ?? undefined }]}>
+        <GroupIcon iconKey={iconKey} color={iconColor ? iconForeground(iconColor) : colors.accent} />
+      </View>
+      <Text style={[styles.title, { color: colors.textPrimary }]}>{name}</Text>
+      <AvatarStack names={members} />
+    </Pressable>
+  );
+}
+
+export function GroupIcon({ iconKey = 'groups', color, size = 24 }: { iconKey?: string; color: string; size?: number }) {
+  if (!Object.hasOwn(GROUP_ICON_PATHS, iconKey)) {
+    return <AccountIcon iconKey={iconKey} color={color} size={size} />;
+  }
+
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" accessible={false}>
+      <Path d={GROUP_ICON_PATHS[iconKey as GroupIconKey]} fill="none" stroke={color}
+        strokeWidth={1.5} strokeLinecap="round" strokeLinejoin="round" />
+    </Svg>
+  );
+}
+
+export const groupCardLayout = {
+  minHeight: 56,
+  flexDirection: 'row',
+  alignItems: 'center',
+  gap: 12,
+  paddingHorizontal: 16,
+  paddingVertical: 10,
+  borderRadius: 16,
+  overflow: 'hidden',
+} as const;
+
+const styles = StyleSheet.create({
+  title: { flex: 1, fontWeight: '600', fontSize: 16 },
+  icon: { width: 40, height: 40, borderWidth: 1, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
+  avatar: { width: 36, height: 36, borderRadius: 18, borderWidth: 1, justifyContent: 'center', alignItems: 'center' },
+  account: { width: 32, height: 32, borderWidth: 1, borderRadius: 16, alignItems: 'center', justifyContent: 'center' },
+  stack: { flexDirection: 'row', alignItems: 'center', gap: 3 },
+  overlap: { marginLeft: -25 },
+  accountOverlap: { marginLeft: -19 },
+});

@@ -1,6 +1,7 @@
+import { ThemedGlassView } from '@/components/themed-glass-view';
+import { useThemeColors } from '@/hooks/use-theme-colors';
 import { BlurView } from 'expo-blur';
 import {
-  GlassView,
   isGlassEffectAPIAvailable,
   isLiquidGlassAvailable,
 } from 'expo-glass-effect';
@@ -36,28 +37,17 @@ export function ScreenTabs<Value extends string>({
   singleLine = false,
 }: ScreenTabsProps<Value>) {
   const dark = useColorScheme() === 'dark';
+  const colors = useThemeColors();
   const useNativeGlass =
     isGlassEffectAPIAvailable() &&
     isLiquidGlassAvailable();
-
-  const palette = dark
-    ? {
-        accent: '#A0B8FF',
-        muted: '#A8B3C5',
-        line: '#333F52',
-      }
-    : {
-        accent: '#365BBC',
-        muted: '#6C7890',
-        line: '#E0E5EE',
-      };
 
   return (
     <View
       accessibilityRole="tablist"
       style={[
         styles.container,
-        { borderBottomColor: palette.line },
+        { borderBottomColor: colors.border },
         style,
       ]}
     >
@@ -74,9 +64,7 @@ export function ScreenTabs<Value extends string>({
               styles.tab,
               {
                 borderBottomColor: selected
-                  ? dark
-                    ? 'rgba(255, 255, 255, 0.12)'
-                    : 'rgba(54, 91, 188, 0.18)'
+                  ? colors.glassEdgeShadow
                   : 'transparent',
                 opacity: useNativeGlass && selected
                   ? 1
@@ -88,7 +76,7 @@ export function ScreenTabs<Value extends string>({
           >
             {selected && (
               useNativeGlass ? (
-                <GlassView
+                <ThemedGlassView
                   glassEffectStyle="regular"
                   pointerEvents="none"
                   style={[
@@ -110,9 +98,7 @@ export function ScreenTabs<Value extends string>({
 
                     <LinearGradient
                       colors={[
-                        dark
-                          ? 'rgba(255, 255, 255, 0.18)'
-                          : 'rgba(255, 255, 255, 0.65)',
+                        colors.glassHighlight,
                         'rgba(255, 255, 255, 0)',
                       ]}
                       start={{ x: 0.2, y: 0 }}
@@ -126,15 +112,9 @@ export function ScreenTabs<Value extends string>({
                       style={[
                         styles.glassEdge,
                         {
-                          borderTopColor: dark
-                            ? 'rgba(255, 255, 255, 0.45)'
-                            : 'rgba(255, 255, 255, 0.95)',
-                          borderLeftColor: dark
-                            ? 'rgba(255, 255, 255, 0.25)'
-                            : 'rgba(255, 255, 255, 0.75)',
-                          borderRightColor: dark
-                            ? 'rgba(255, 255, 255, 0.12)'
-                            : 'rgba(54, 91, 188, 0.18)',
+                          borderTopColor: colors.glassEdgeTop,
+                          borderLeftColor: colors.glassEdgeLeft,
+                          borderRightColor: colors.glassEdgeShadow,
                         },
                       ]}
                     />
@@ -149,8 +129,8 @@ export function ScreenTabs<Value extends string>({
                 styles.label,
                 {
                   color: selected
-                    ? palette.accent
-                    : palette.muted,
+                    ? colors.accent
+                    : colors.textSecondary,
                   fontWeight: selected ? '600' : '400',
                 },
               ]}

@@ -150,7 +150,9 @@ function parseBudget(
     if (syncId !== uuid(data.syncId)) return invalid();
     const identity = { syncId, id: integer(data.id, 1), version: integer(data.version) };
     if (item.entityType === 'ACCOUNT') {
-      if (data.shared !== false) throw new UnsupportedSharedBudgetError();
+      // The personal feed contains the viewer's own accounts. A sharing grant does
+      // not transfer ownership or change the way the owner's balance is imported.
+      if (typeof data.shared !== 'boolean') return invalid();
       if (accounts.has(syncId)) return invalid();
       const currency = currencyCode(data.currencyCode);
       const archivedAt = nullableText(data.archivedAt);
@@ -161,7 +163,7 @@ function parseBudget(
         archivedAt, activity: 0n,
       });
     } else if (item.entityType === 'CATEGORY') {
-      if (data.readOnly !== false) throw new UnsupportedSharedBudgetError();
+      if (data.readOnly !== false) throw new UnsupportedSharedBudgetError('Read-only category in the personal feed');
       if (categories.has(syncId)) return invalid();
       const type = entryType(data.type);
       const template = typeof data.defaultKey === 'string' ? categoryTemplates.get(data.defaultKey) : undefined;
@@ -198,7 +200,7 @@ function parseBudget(
         accountId: account.syncId, categoryId: category.syncId,
       });
     } else {
-      if (data.fromAccountOwned !== true || data.toAccountOwned !== true) throw new UnsupportedSharedBudgetError();
+      if (data.fromAccountOwned !== true || data.toAccountOwned !== true) throw new UnsupportedSharedBudgetError('Transfer has a non-owned account in the personal feed');
       const from = accountReference(uuid(data.fromAccountSyncId));
       const to = accountReference(uuid(data.toAccountSyncId));
       if (from === to || data.sourceCurrencyCode !== from.currency || data.targetCurrencyCode !== to.currency) return invalid();

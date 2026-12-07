@@ -1,5 +1,6 @@
 import type { SQLiteDatabase } from 'expo-sqlite';
 
+import { ApiError } from '@/api/api-error';
 import { sendWithDependencyRecovery } from '@/services/restore-sync-dependency';
 import { BudgetEntityConflictError, mergeBudgetEntityVersions, readBudgetEntityConflict, resolveBudgetEntityConflict } from '@/services/budget-entity-conflict';
 import { getAccountBySyncId } from '@/repositories/account-repository';
@@ -53,9 +54,38 @@ export async function uploadBudgetChanges(
     }
 
     if (!shouldContinue()) return 'complete';
-    const { path, method, body } = command.request;
     try {
-      const data = await sendWithDependencyRecovery(database, path, method, headers, body, shouldContinue).catch(async (error: unknown) => {
+      const data = await (async () => {
+        const { path, method, body } = command.request;
+        try {
+          return await sendWithDependencyRecovery(database, path, method, headers, body, shouldContinue);
+        } catch (error) {
+          if (!(error instanceof ApiError) || error.status !== 409
+              || error.message !== 'Shared accounts require the online API; queued personal commands are not allowed'
+              || !/^\/api\/sync\/(entries|transfers)\//.test(path)
+              || !shouldContinue()) throw error;
+
+          const creation = command.operation === 'CREATE';
+          const origin = creation ? JSON.parse(command.payloadJson).creationEventTime : null;
+          if (!Number.isFinite(Date.parse(command.createdAt))
+              || (creation && (typeof origin !== 'string' || !Number.isFinite(Date.parse(origin))))) throw error;
+          const occurredAt = creation ? origin : command.createdAt;
+          const eventTime = JSON.stringify({ createdAt: origin, occurredAt });
+          // The server explicitly rejected the original command before storing a receipt.
+          // Preserve the original mutation bytes and persist the replacement before sending it.
+          const replacement = {
+            path: path.replace('/api/sync/', '/api/sync/timed/'),
+            method,
+            body: `{"mutation":${body},"eventTime":${eventTime}}`,
+          };
+          const result = await database.runAsync(
+            'UPDATE sync_outbox SET request_json = ? WHERE command_id = ? AND request_json = ?',
+            JSON.stringify(replacement), command.commandId, JSON.stringify(command.request),
+          );
+          if (result.changes !== 1 || !shouldContinue()) return null;
+          return sendWithDependencyRecovery(database, replacement.path, method, headers, replacement.body, shouldContinue);
+        }
+      })().catch(async (error: unknown) => {
         const conflict = readEntrySyncConflict(error, command);
         if (!conflict) {
           const entityConflict = await readBudgetEntityConflict(database, headers, command, error);
@@ -90,7 +120,7 @@ export async function uploadBudgetChanges(
         }
         throw new EntrySyncConflictError(conflict);
       });
-      if (data === null && !shouldContinue()) return 'complete';
+      if (data === null) return 'complete';
       const acknowledgement = readSyncCommandResponse(command, data);
       await acknowledgeSyncCommand(database, command.commandId, acknowledgement);
     } catch (error) {

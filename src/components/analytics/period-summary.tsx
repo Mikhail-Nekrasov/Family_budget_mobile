@@ -1,5 +1,7 @@
+import { useDelayedLoading } from '@/hooks/use-delayed-loading';
+import { useThemeColors } from '@/hooks/use-theme-colors';
 import { useState } from 'react';
-import { Pressable, StyleSheet, Text, View, useColorScheme } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 import Svg, { Circle } from 'react-native-svg';
 
 import { ANALYTICS_LABEL_FLEX, MetricValues } from '@/components/analytics/metric-values';
@@ -29,12 +31,10 @@ type Props = {
 };
 
 export function PeriodSummary({ size, currency, income, expenses, loading, failed }: Props) {
+  const showLoadingNotice = useDelayedLoading(loading);
   const [selected, setSelected] = useState<SummarySelection | null>(null);
   const { locale, translations } = useLanguage();
-  const dark = useColorScheme() === 'dark';
-  const palette = dark
-    ? { text: '#F0F3FA', muted: '#A8B3C5', card: '#1C2432', border: '#333F52' }
-    : { text: '#192238', muted: '#53617A', card: '#FFFFFF', border: '#E0E5EE' };
+  const colors = useThemeColors();
   const available = income !== null && expenses !== null;
   const savings = available ? Math.max(0, income - expenses) : null;
   const over = available && expenses > income;
@@ -45,11 +45,11 @@ export function PeriodSummary({ size, currency, income, expenses, loading, faile
   const percent = new Intl.NumberFormat(locale, { style: 'percent', maximumFractionDigits: 1 });
   const amount = (value: number | null) => value === null ? '—' : formatMoney(value, currency, locale);
   const rows: { kind: SummaryIconKind; label: string; value: number | null; share: number | null; color: string }[] = [
-    { kind: 'income', label: translations.income, value: income, share: null, color: SUMMARY_INCOME_OVERSPENT_COLOR },
-    { kind: 'expenses', label: translations.expenses, value: expenses, share: ratio, color: NEGATIVE_SECTOR_COLOR },
+    { kind: 'income', label: translations.entries.income, value: income, share: null, color: SUMMARY_INCOME_OVERSPENT_COLOR },
+    { kind: 'expenses', label: translations.entries.expenses, value: expenses, share: ratio, color: NEGATIVE_SECTOR_COLOR },
     {
       kind: 'savings',
-      label: translations.analyticsSavings,
+      label: translations.analytics.analyticsSavings,
       value: savings,
       share: ratio !== null && !over ? 1 - ratio : null,
       color: SUMMARY_INCOME_COLOR,
@@ -63,16 +63,15 @@ export function PeriodSummary({ size, currency, income, expenses, loading, faile
   const activeSelection = choices.includes(selected) ? selected : null;
   const visibleSectors = visibleSummarySectors(sectors, activeSelection, splitRing, incomeOnly);
   const shown = rows.find((row) => row.kind === (activeSelection ?? 'savings'))!;
-  const notice = loading ? translations.loading
+  const notice = loading ? (showLoadingNotice ? translations.common.loading : undefined)
     : available ? undefined
-      : failed ? translations.loadEntriesError : translations.conversionUnavailable;
+      : failed ? translations.entries.loadEntriesError : translations.exchangeRates.conversionUnavailable;
 
   function select(next: SummarySelection | null) {
     if (next === activeSelection) return;
     setSelected(next);
     playSelectionFeedback();
   }
-
 
   return (
     <View style={styles.content}>
@@ -91,7 +90,7 @@ export function PeriodSummary({ size, currency, income, expenses, loading, faile
       >
         <Svg width={size} height={size} viewBox="0 0 200 200" accessible={false}>
           {sectors.length === 0 && (
-            <Circle cx={100} cy={100} r={SUMMARY_OUTER_RADIUS} strokeWidth={SUMMARY_RING_WIDTH} stroke={palette.border} fill="none" />
+            <Circle cx={100} cy={100} r={SUMMARY_OUTER_RADIUS} strokeWidth={SUMMARY_RING_WIDTH} stroke={colors.border} fill="none" />
           )}
           {visibleSectors.map((sector) => {
             const length = 2 * Math.PI * sector.radius;
@@ -119,8 +118,8 @@ export function PeriodSummary({ size, currency, income, expenses, loading, faile
         <ChartCenter
           label={shown.label}
           amount={loading ? '' : amount(shown.value)}
-          textColor={palette.text}
-          mutedColor={palette.muted}
+          textColor={colors.textPrimary}
+          mutedColor={colors.textSummary}
           notice={notice}
         />
         {selectable && (
@@ -144,23 +143,23 @@ export function PeriodSummary({ size, currency, income, expenses, loading, faile
         )}
       </View>
       {rows.map((row) => (
-        <View key={row.kind} style={[styles.row, { backgroundColor: palette.card, borderColor: palette.border }]}>
+        <View key={row.kind} style={[styles.row, { backgroundColor: colors.surface, borderColor: colors.border }]}>
           <View style={styles.labelGroup}>
             <SummaryIcon kind={row.kind} color={row.color} />
-            <Text style={[styles.label, { color: palette.text }]}>{row.label}</Text>
+            <Text style={[styles.label, { color: colors.textPrimary }]}>{row.label}</Text>
           </View>
           <MetricValues
             amount={amount(row.value)}
             share={row.share === null ? undefined : percent.format(row.share)}
-            textColor={palette.text}
-            shareColor={palette.muted}
+            textColor={colors.textPrimary}
+            shareColor={colors.textSummary}
           />
         </View>
       ))}
       {over && (
         <View style={styles.warning}>
-          <Text accessibilityLiveRegion="polite" style={[styles.message, { color: palette.muted }]}>
-            {translations.analyticsOverspent}
+          <Text accessibilityLiveRegion="polite" style={[styles.message, { color: colors.textSummary }]}>
+            {translations.analytics.analyticsOverspent}
           </Text>
         </View>
       )}

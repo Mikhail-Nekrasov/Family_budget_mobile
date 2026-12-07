@@ -1,0 +1,528 @@
+import { GroupInvitationsButton } from '@/components/groups/group-invitations-button';
+import { useGroupDirectory } from '@/components/groups/group-directory';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { useFocusEffect, useIsFocused } from 'expo-router';
+import { AccountForm } from '@/components/accounts/account-form';
+import { useBudgetAuth } from '@/components/budget-auth';
+import { FormScreen } from '@/components/form-screen';
+import { useThemeColors } from '@/hooks/use-theme-colors';
+import { CategoryChart, type ChartSegment } from '@/components/category-chart';
+import { EntryForm, type EntryFormProps } from '@/components/entries/entry-form';
+import { EntryCard } from '@/components/entry-card';
+import { GroupSummaryButton } from '@/components/groups/group-summary-button';
+import { useGroupSummary } from '@/hooks/use-group-summary';
+import { EMPTY_SUMMARY, mergeSummary, summaryBounds } from '@/services/group-summary-data';
+import { HomeFilters, accountFilterOption } from '@/components/home-filters';
+import { MenuButton } from '@/components/menu-button';
+import { PeriodSelector } from '@/components/periods/period-selector';
+import { ScreenBackground } from '@/components/screen-background';
+import { ScreenTabs } from '@/components/screen-tabs';
+import { StartupEmptyLayout, useStartupScreenLayout } from '@/components/startup-layout';
+import { getOtherCategoryIconKey } from '@/constants/category-icons';
+import { useEntryConversion } from '@/hooks/use-entry-conversion';
+import {
+  dashboardChartSize,
+  HOME_CHART_TOP_GAP,
+  reportHomeChartRowHeight,
+} from '@/hooks/use-home-chart-offset';
+import { useLanguage } from '@/hooks/use-language';
+import type { Account } from '@/models/account';
+import type { Category } from '@/models/category';
+import type { Entry } from '@/models/entry';
+import type { EntryPeriod } from '@/models/entry-period';
+import type { EntryType } from '@/models/entry-type';
+import { getAccounts, getArchivedAccounts } from '@/repositories/account-repository';
+import { getCategories } from '@/repositories/category-repository';
+import { getEntries } from '@/repositories/entry-repository';
+import { getPrimaryCurrency } from '@/repositories/preferences-repository';
+import { getCategoryName } from '@/utils/category-name';
+import {
+  currentMonthPeriod,
+  formatEntryPeriod,
+  initialEntryDateForPeriod,
+  periodBounds,
+  shiftPeriod
+} from '@/utils/entry-period';
+import { getCurrencySymbol } from '@/utils/format-money';
+
+import { useBudgetDataRevision } from '@/hooks/use-budget-download-revision';
+import { useSQLiteContext } from 'expo-sqlite';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  FlatList,
+  Pressable,
+  StyleSheet,
+  Text,
+  View,
+  useWindowDimensions
+} from 'react-native';
+import {
+  SafeAreaProvider,
+  SafeAreaView,
+  useSafeAreaInsets
+} from 'react-native-safe-area-context';
+
+export default function HomeScreen() {
+  const { translations, locale, language } = useLanguage();
+  const [type, setType] = useState<EntryType>('EXPENSE');
+  const [period, setPeriod] = useState<EntryPeriod>(() => currentMonthPeriod());
+  const [periodVisible, setPeriodVisible] = useState(false);
+  const [accountIds, setAccountIds] = useState<string[]>([]);
+  const [categoryIds, setCategoryIds] = useState<string[]>([]);
+  const [createVisible, setCreateVisible] = useState(false);
+  const [initialEntryDate, setInitialEntryDate] = useState<Date>();
+  const [editingEntry, setEditingEntry] = useState<Entry | null>(null);
+  const [sharedEntry, setSharedEntry] = useState<EntryFormProps['shared']>();
+  const entrySaving = useRef(false);
+
+  const database = useSQLiteContext();
+  const downloadRevision = useBudgetDataRevision();
+
+  const [localAccounts, setAccounts] = useState<Account[]>([]);
+  const [localCategories, setCategories] = useState<Category[]>([]);
+  const [localEntries, setEntries] = useState<Entry[]>([]);
+  const [primaryCurrency, setPrimaryCurrency] = useState('EUR');
+
+  const queryKey = JSON.stringify([type, period]);
+  const [loaded, setLoaded] = useState<{ key: string; status: 'ready' | 'error' }>();
+  const status = loaded?.key === queryKey ? loaded.status : 'loading';
+  const { user } = useBudgetAuth();
+  const { refreshInvitations } = useGroupDirectory();
+  useFocusEffect(useCallback(() => { void refreshInvitations(); }, [refreshInvitations]));
+  const focused = useIsFocused();
+  const [firstAccountVisible, setFirstAccountVisible] = useState(false);
+
+  useEffect(() => {
+    if (!focused || !user || status !== 'ready' || localAccounts.length !== 0 || createVisible) return;
+    let active = true;
+    const key = `first-account-offered.${user.userId}`;
+    void AsyncStorage.getItem(key).then(async (offered) => {
+      if (!active || offered) return;
+      await AsyncStorage.setItem(key, 'yes');
+      if (active) setFirstAccountVisible(true);
+    }).catch(() => undefined);
+    return () => { active = false; };
+  }, [createVisible, focused, localAccounts.length, status, user]);
+
+  const colors = useThemeColors();
+  const insets = useSafeAreaInsets();
+  const { width } = useWindowDimensions();
+  const chartSize = dashboardChartSize(width, insets.left, insets.right);
+  const palette = { background: colors.background, card: colors.surface, text: colors.textPrimary, muted: colors.textSecondary, line: colors.border, accent: colors.accent, icon: colors.iconBackground };
+
+  const periodLabel = formatEntryPeriod(period, locale, translations.periods.periodAllTime);
+  const previousAvailable = shiftPeriod(period, -1) !== period;
+  const nextAvailable = shiftPeriod(period, 1) !== period;
+
+  useEffect(() => {
+    let active = true;
+
+    async function loadHome() {
+      try {
+        const [
+          activeAccounts,
+          archivedAccounts,
+          loadedCategories,
+          loadedEntries,
+          loadedCurrency,
+        ] = await Promise.all([
+          getAccounts(database),
+          getArchivedAccounts(database),
+          getCategories(database, type),
+          getEntries(database, {
+            type,
+            ...periodBounds(period),
+          }),
+          getPrimaryCurrency(database),
+        ]);
+
+        if (!active) {
+          return;
+        }
+
+        setPrimaryCurrency(loadedCurrency);
+
+        setAccounts([
+          ...activeAccounts,
+          ...archivedAccounts,
+        ]);
+        setCategories(loadedCategories);
+        setEntries(loadedEntries);
+        setLoaded({ key: queryKey, status: 'ready' });
+      } catch (error) {
+        console.warn('Failed to load home data', error);
+
+        if (active) {
+          setEntries([]);
+          setLoaded({ key: queryKey, status: 'error' });
+        }
+      }
+    }
+
+    void loadHome();
+
+    return () => {
+      active = false;
+    };
+  }, [database, downloadRevision, period, queryKey, type]);
+
+  const { snapshots, includesPersonal, loading: groupLoading, failed: groupFailed, hasSelectedGroups, hasAvailableGroups, hideSourcesButton } = useGroupSummary();
+  const summary = useMemo(() => mergeSummary(
+    includesPersonal ? { accounts: localAccounts, categories: localCategories, entries: localEntries } : EMPTY_SUMMARY,
+    snapshots, { types: [type], ...summaryBounds(periodBounds(period)), accountIds, categoryIds }, localCategories,
+  ), [accountIds, categoryIds, includesPersonal, localAccounts, localCategories, localEntries, period, snapshots, type]);
+  const { accounts, categories, entries } = summary;
+
+  if (status === 'ready' && !groupLoading && !groupFailed) {
+    if (summary.accountIds.length !== accountIds.length) setAccountIds(summary.accountIds);
+    if (summary.categoryIds.length !== categoryIds.length || summary.categoryIds.some((id, index) => id !== categoryIds[index])) setCategoryIds(summary.categoryIds);
+  }
+
+  const accountsById = new Map(
+    accounts.map((account) => [account.syncId, account]),
+  );
+
+  const visibleEntries = entries.filter((entry) => accountsById.has(entry.accountSyncId));
+  const markStartupLayout = useStartupScreenLayout('home', status !== 'loading');
+
+  const chartCurrencyCode = primaryCurrency;
+
+  const {
+    categoryTotals,
+    chartCategories,
+    conversionIncomplete,
+    totalMinor,
+    loading: converting,
+  } = useEntryConversion({
+    entries,
+    accounts,
+    categories,
+    primaryCurrency,
+    enabled: status === 'ready' && !groupLoading,
+    chartKey: JSON.stringify([type, period, accountIds, categoryIds, includesPersonal, snapshots.map(({ group }) => group?.id)]),
+  });
+
+  const segments: ChartSegment[] = chartCategories
+    .map((category) => ({
+      id: category.syncId,
+      name: getCategoryName(category, language),
+      color: category.iconColor,
+      amountMinor: categoryTotals.get(category.syncId) ?? 0,
+    }))
+    .filter((segment) => segment.amountMinor > 0);
+
+  function formatEntryAmount(
+    amountMinor: number,
+    currencyCode: string,
+  ): string {
+    const fractionDigits = new Intl.NumberFormat(locale, {
+      style: 'currency',
+      currency: currencyCode,
+    }).resolvedOptions().maximumFractionDigits ?? 2;
+
+    return new Intl.NumberFormat(locale, {
+      minimumFractionDigits: fractionDigits,
+      maximumFractionDigits: fractionDigits,
+    }).format(amountMinor / 10 ** fractionDigits);
+  }
+
+  function changePeriod(direction: -1 | 1) {
+    setPeriod((current) => shiftPeriod(current, direction));
+  }
+
+  return (
+    <ScreenBackground>
+      <SafeAreaView
+        edges={['top', 'left', 'right']}
+        style={styles.screen}
+      >
+        <View
+          style={styles.tabs}
+          onLayout={({ nativeEvent }) => reportHomeChartRowHeight('tabs', nativeEvent.layout.height)}
+        >
+          <MenuButton />
+
+          <ScreenTabs<EntryType>
+            options={[
+              {
+                value: 'EXPENSE',
+                label: translations.entries.expenses,
+              },
+              {
+                value: 'INCOME',
+                label: translations.entries.income,
+              },
+            ]}
+            value={type}
+            onChange={(value) => {
+              setType(value);
+              setCategoryIds([]);
+            }}
+          />
+          <GroupInvitationsButton />
+        </View>
+
+        <FlatList
+          showsVerticalScrollIndicator={false}
+          contentInsetAdjustmentBehavior="never"
+          data={visibleEntries}
+          keyExtractor={(entry) => entry.syncId}
+          contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + 24 }]}
+          ListHeaderComponent={<View style={styles.header}>
+            <View
+              style={styles.period}
+              onLayout={({ nativeEvent }) => reportHomeChartRowHeight('period', nativeEvent.layout.height)}
+            >
+              <Pressable
+                onPress={() => changePeriod(-1)}
+                accessibilityRole="button"
+                accessibilityLabel={translations.periods.periodPrevious}
+                accessibilityState={{ disabled: !previousAvailable }}
+                disabled={!previousAvailable}
+                style={[styles.arrow, { opacity: previousAvailable ? 1 : 0.3 }]}
+              >
+                <Text style={[styles.arrowText, { color: palette.text }]}>‹</Text>
+              </Pressable>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={`${translations.periods.periodTitle}: ${periodLabel}`}
+                onPress={() => setPeriodVisible(true)}
+                style={({ pressed }) => [
+                  styles.periodButton,
+                  { backgroundColor: palette.card, borderColor: palette.line, opacity: pressed ? 0.75 : 1 },
+                ]}
+              >
+                <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75} style={[styles.periodText, { color: palette.text }]}>
+                  {periodLabel}
+                </Text>
+              </Pressable>
+              <Pressable
+                onPress={() => changePeriod(1)}
+                accessibilityRole="button"
+                accessibilityLabel={translations.periods.periodNext}
+                accessibilityState={{ disabled: !nextAvailable }}
+                disabled={!nextAvailable}
+                style={[styles.arrow, { opacity: nextAvailable ? 1 : 0.3 }]}
+              >
+                <Text style={[styles.arrowText, { color: palette.text }]}>›</Text>
+              </Pressable>
+            </View>
+            <View style={[styles.chartPanel, { height: chartSize }]}>
+              <View style={styles.groupSummaryAction}><GroupSummaryButton hasSelectedGroups={hasSelectedGroups} disabled={!hasAvailableGroups} hidden={hideSourcesButton} /></View>
+              <CategoryChart
+                key={JSON.stringify([type, period, accountIds, categoryIds])}
+                size={chartSize}
+                available={status === 'ready' && !groupLoading && !conversionIncomplete}
+                loading={status === 'loading' || groupLoading || converting}
+                totalAmountMinor={totalMinor}
+                segments={segments}
+                label={type === 'EXPENSE' ? translations.entries.totalExpenses : translations.entries.totalIncome}
+                currencyCode={chartCurrencyCode}
+                textColor={palette.text}
+                mutedColor={palette.muted}
+                trackColor={palette.line}
+              />
+
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={
+                  type === 'EXPENSE'
+                    ? translations.entries.addExpense
+                    : translations.entries.addIncome
+                }
+                onPress={() => {
+                  setEditingEntry(null);
+                  setInitialEntryDate(initialEntryDateForPeriod(period));
+                  setCreateVisible(true);
+                }}
+                style={[
+                  styles.addButton,
+                  { backgroundColor: palette.accent },
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.addText,
+                    { color: palette.background },
+                  ]}
+                >
+                  ＋
+                </Text>
+              </Pressable>
+            </View>
+            <HomeFilters accountIds={summary.accountIds} categoryIds={summary.categoryIds}
+              onAccountsChange={setAccountIds} onCategoriesChange={setCategoryIds}
+              accountOptions={accounts.filter((account) => account.filterAvailable !== false).map(accountFilterOption)}
+              categoryOptions={categories.map((category) => ({
+                id: category.syncId,
+                iconKey: category.iconKey, iconColor: category.iconColor,
+                name: getCategoryName(category, language),
+              }))}
+              palette={palette} />
+            {groupFailed && <Text style={{ color: palette.muted }}>{translations.groups.summaryUnavailable}</Text>}
+          </View>}
+          ListEmptyComponent={
+            status === 'loading' ? undefined : (
+              <Text
+                style={[
+                  styles.empty,
+                  { color: palette.muted },
+                ]}
+              >
+                {status === 'error'
+                  ? translations.entries.loadEntriesError
+                  : translations.periods.noEntriesInPeriod}
+              </Text>
+            )
+          }
+          renderItem={({ item, index }) => {
+            const account = accountsById.get(
+              item.accountSyncId,
+            );
+
+            if (!account) {
+              return null;
+            }
+
+            const category = categories.find(
+              (category) => category.syncId === item.categorySyncId,
+            );
+
+            return (
+              <EntryCard
+                onLayout={index === 0 ? markStartupLayout : undefined}
+                authorId={item.createdByUserId}
+                authorName={item.createdByUsername}
+                title={item.title}
+                accountName={account.name}
+                iconKey={account.iconKey}
+                iconColor={account.iconColor}
+                categoryIconKey={category?.iconKey ?? getOtherCategoryIconKey(item.type)}
+                categoryIconColor={category?.iconColor ?? null}
+                categoryName={
+                  category
+                    ? getCategoryName(category, language)
+                    : translations.categories.entryCategory
+                }
+                amount={formatEntryAmount(
+                  item.amountMinor,
+                  account.currencyCode,
+                )}
+                currencyCode={account.currencyCode}
+                currencySymbol={getCurrencySymbol(account.currencyCode)}
+                income={item.type === 'INCOME'}
+                accessibilityLabel={
+                  translations.entries.openEntry(item.title)
+                }
+                onPress={summary.personalIds.has(item.syncId) || item.sharedScope ? () => {
+                  if (status !== 'ready') {
+                    return;
+                  }
+                  setSharedEntry(item.sharedScope && { ...item.sharedScope, account });
+                  setEditingEntry(item);
+                  setCreateVisible(true);
+                } : undefined}
+              />
+            );
+          }
+        } />
+        {!visibleEntries.length && <StartupEmptyLayout onLayout={markStartupLayout} />}
+      </SafeAreaView>
+
+      <PeriodSelector
+        visible={periodVisible}
+        value={period}
+        type={type}
+        onApply={(nextPeriod) => {
+          setPeriod(nextPeriod);
+          setPeriodVisible(false);
+        }}
+        onCancel={() => setPeriodVisible(false)}
+      />
+
+      <FormScreen visible={firstAccountVisible} onBack={() => setFirstAccountVisible(false)}>
+        {firstAccountVisible && <AccountForm
+          onSaved={() => setFirstAccountVisible(false)} onCancel={() => setFirstAccountVisible(false)} />}
+      </FormScreen>
+      <FormScreen
+        visible={createVisible}
+        onBack={() => { if (!entrySaving.current) setCreateVisible(false); }}
+      >
+        {createVisible && (
+          <SafeAreaProvider
+            style={{
+              flex: 1,
+              backgroundColor: palette.background,
+            }}
+          >
+            <EntryForm
+              type={editingEntry?.type ?? type}
+              entry={editingEntry ?? undefined}
+              shared={editingEntry ? sharedEntry : undefined}
+              onSavingChange={(value) => { entrySaving.current = value; }}
+              initialDate={editingEntry ? undefined : initialEntryDate}
+              onSaved={() => setCreateVisible(false)}
+              onCancel={() => setCreateVisible(false)}
+            />
+          </SafeAreaProvider>
+        )}
+      </FormScreen>
+
+    </ScreenBackground>
+  );
+}
+
+const styles = StyleSheet.create({
+  screen: { flex: 1 },
+  tabs: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 8,
+  },
+  content: {
+    paddingHorizontal: 20,
+    gap: 10
+  },
+  chartPanel: {
+    alignItems: 'center',
+    position: 'relative',
+    marginTop: HOME_CHART_TOP_GAP,
+    marginBottom: 0
+  },
+  groupSummaryAction: { position: 'absolute', top: 0, left: 0, zIndex: 1 },
+  addButton: {
+    position: 'absolute',
+    right: 0,
+    top: '89%',
+    transform: [{ translateY: -24 }],
+    width: 48,
+    height: 48,
+    borderRadius: 24,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  addText: { fontSize: 30, lineHeight: 36 },
+  header: { paddingBottom: 12 },
+  period: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 0 },
+  periodButton: {
+    flex: 1,
+    minWidth: 0,
+    minHeight: 44,
+    borderWidth: 1,
+    borderRadius: 20,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  periodText: {
+    fontSize: 16,
+    fontWeight: '600',
+    textAlign: 'center',
+  },
+  arrow: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
+  arrowText: { fontSize: 32 },
+  
+  currency: { fontSize: 16 },
+  empty: { textAlign: 'center', paddingVertical: 28, fontSize: 15 },
+});

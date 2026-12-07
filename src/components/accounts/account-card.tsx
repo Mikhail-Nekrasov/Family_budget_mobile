@@ -1,3 +1,4 @@
+import { useThemeColors } from '@/hooks/use-theme-colors';
 import { BlurView } from 'expo-blur';
 import { LinearGradient } from 'expo-linear-gradient';
 import {
@@ -5,7 +6,6 @@ import {
   StyleSheet,
   Text,
   View,
-  useColorScheme,
 } from 'react-native';
 
 import { IconBadge } from '@/components/icons/icon-badge';
@@ -16,7 +16,8 @@ type AccountCardProps = {
   account: Account;
   locale: string;
   onLayout?: () => void;
-  onPress: () => void;
+  onPress?: () => void;
+  balanceLabel?: string;
   onLongPress?: () => void;
 };
 
@@ -34,31 +35,16 @@ function formatBalance(
 export function AccountCard({
   account,
   locale,
+  balanceLabel,
   onLayout,
   onPress,
   onLongPress,
 }: AccountCardProps) {
-  const dark = useColorScheme() === 'dark';
-
-  const palette = dark
-    ? {
-        text: '#F0F3FA',
-        edgeTop: 'rgba(255, 255, 255, 0.45)',
-        edgeLeft: 'rgba(255, 255, 255, 0.25)',
-        edgeShadow: 'rgba(255, 255, 255, 0.12)',
-        highlight: 'rgba(255, 255, 255, 0.18)',
-      }
-    : {
-        text: '#192238',
-        edgeTop: 'rgba(255, 255, 255, 0.95)',
-        edgeLeft: 'rgba(255, 255, 255, 0.75)',
-        edgeShadow: 'rgba(54, 91, 188, 0.18)',
-        highlight: 'rgba(255, 255, 255, 0.65)',
-      };
+  const colors = useThemeColors();
 
   return (
     <Pressable
-      accessibilityRole="button"
+      accessibilityRole={onPress ? 'button' : undefined}
       onPress={onPress}
       onLayout={onLayout}
       onLongPress={onLongPress}
@@ -70,39 +56,7 @@ export function AccountCard({
         },
       ]}
     >
-      <BlurView
-        intensity={15}
-        tint="default"
-        pointerEvents="none"
-        style={[
-          StyleSheet.absoluteFill,
-          styles.blur,
-        ]}
-      />
-
-      <LinearGradient
-        colors={[
-          palette.highlight,
-          'rgba(255, 255, 255, 0)',
-        ]}
-        start={{ x: 0.1, y: 0 }}
-        end={{ x: 0.5, y: 1 }}
-        pointerEvents="none"
-        style={styles.highlight}
-      />
-
-      <View
-        pointerEvents="none"
-        style={[
-          styles.edge,
-          {
-            borderTopColor: palette.edgeTop,
-            borderLeftColor: palette.edgeLeft,
-            borderRightColor: palette.edgeShadow,
-            borderBottomColor: palette.edgeShadow,
-          },
-        ]}
-      />
+      <AccountCardSurface />
 
       <View style={styles.icon}>
         <IconBadge
@@ -116,7 +70,7 @@ export function AccountCard({
       <Text
         style={[
           styles.name,
-          { color: palette.text },
+          { color: colors.textPrimary },
         ]}
       >
         {account.name}
@@ -125,12 +79,54 @@ export function AccountCard({
       <Text
         style={[
           styles.balance,
-          { color: palette.text },
+          { color: colors.textPrimary },
         ]}
       >
-        {formatBalance(account, locale)}
+        {balanceLabel ?? formatBalance(account, locale)}
       </Text>
     </Pressable>
+  );
+}
+
+export function AccountCardSurface() {
+  const colors = useThemeColors();
+
+  return (
+    <>
+      <BlurView
+        intensity={15}
+        tint="default"
+        pointerEvents="none"
+        style={[
+          StyleSheet.absoluteFill,
+          styles.blur,
+        ]}
+      />
+
+      <LinearGradient
+        colors={[
+          colors.glassHighlight,
+          'rgba(255, 255, 255, 0)',
+        ]}
+        start={{ x: 0.1, y: 0 }}
+        end={{ x: 0.5, y: 1 }}
+        pointerEvents="none"
+        style={styles.highlight}
+      />
+
+      <View
+        pointerEvents="none"
+        style={[
+          styles.edge,
+          {
+            borderTopColor: colors.glassEdgeTop,
+            borderLeftColor: colors.glassEdgeLeft,
+            borderRightColor: colors.glassEdgeShadow,
+            borderBottomColor: colors.glassEdgeShadow,
+          },
+        ]}
+      />
+    </>
   );
 }
 

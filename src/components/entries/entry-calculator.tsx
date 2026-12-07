@@ -1,5 +1,7 @@
+import { FormScreen } from '@/components/form-screen';
+import { useThemeColors } from '@/hooks/use-theme-colors';
 import { useState } from 'react';
-import { Modal, Pressable, ScrollView, StyleSheet, Text, View, useColorScheme } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 
 import { AppButton } from '@/components/app-button';
@@ -25,52 +27,46 @@ type Props = {
 };
 
 export function EntryCalculator(props: Props) {
-  const dark = useColorScheme() === 'dark';
-  const background = dark ? '#111722' : '#F5F6F9';
+  const colors = useThemeColors();
+  const background = colors.background;
 
   return (
-    <Modal
+    <FormScreen
       visible={props.visible}
-      animationType="slide"
-      presentationStyle="fullScreen"
-      backdropColor={background}
-      onRequestClose={props.onClose}
+      onBack={props.onClose}
     >
       {props.visible && (
         <SafeAreaProvider style={[styles.screen, { backgroundColor: background }]}>
           <CalculatorScreen {...props} />
         </SafeAreaProvider>
       )}
-    </Modal>
+    </FormScreen>
   );
 }
 
 function CalculatorScreen({ amount, currencyCode, onUse, onClose }: Props) {
   const { translations, locale } = useLanguage();
-  const dark = useColorScheme() === 'dark';
+  const colors = useThemeColors();
   const [state, setState] = useState(() => createCalculator(amount));
   const decimal = new Intl.NumberFormat(locale).format(1.1).replace(/[0-9]/g, '');
   const display = calculatorDisplay(state, decimal);
   const result = calculatorAmount(state, currencyFractionDigits(currencyCode));
-  const palette = dark
-    ? { text: '#F0F3FA', muted: '#A8B3C5', key: '#29354B', border: '#333F52', accent: '#A0B8FF', action: '#344979' }
-    : { text: '#192238', muted: '#6C7890', key: '#FFFFFF', border: '#E0E5EE', accent: '#365BBC', action: '#E5EDFF' };
   const labels: Partial<Record<CalculatorKey, string>> = {
     back: '⌫', clear: state.error || state.replace || state.input === '0' ? 'AC' : 'C',
     percent: '%', '/': '÷', '*': '×', '-': '−', sign: '+/−', decimal, equals: '=',
   };
   const accessibilityLabels: Partial<Record<CalculatorKey, string>> = {
-    back: translations.calculatorBackspace,
-    clear: translations.calculatorClear,
-    sign: translations.calculatorChangeSign,
+    back: translations.calculator.calculatorBackspace,
+    clear: translations.calculator.calculatorClear,
+    sign: translations.calculator.calculatorChangeSign,
   };
 
   return (
     <ScreenBackground>
       <SafeAreaView style={styles.screen}>
-        <View style={[styles.header, { borderBottomColor: palette.border }]}>
-          <AppButton title={translations.cancel} rightIcon="cancel" iconOnly nativeGlass onPress={onClose} />
-          <Text accessibilityRole="header" style={[styles.heading, { color: palette.text }]}>{translations.calculator}</Text>
+        <View style={[styles.header, { borderBottomColor: colors.border }]}>
+          <AppButton title={translations.common.cancel} rightIcon="cancel" iconOnly nativeGlass onPress={onClose} />
+          <Text accessibilityRole="header" style={[styles.heading, { color: colors.textPrimary }]}>{translations.calculator.calculator}</Text>
           <View style={styles.headerSpacer} />
         </View>
         <ScrollView
@@ -79,7 +75,7 @@ function CalculatorScreen({ amount, currencyCode, onUse, onClose }: Props) {
           bounces={false}
         >
           <AppButton
-            title={translations.calculatorUseAmount}
+            title={translations.calculator.calculatorUseAmount}
             rightIcon="check"
             keepTitleCentered
             nativeGlass
@@ -91,7 +87,7 @@ function CalculatorScreen({ amount, currencyCode, onUse, onClose }: Props) {
               accessibilityElementsHidden={!display.completed}
               numberOfLines={1}
               adjustsFontSizeToFit
-              style={[styles.expression, { color: palette.muted }]}
+              style={[styles.expression, { color: colors.textSecondary }]}
             >
               {display.completed}
             </Text>
@@ -99,9 +95,9 @@ function CalculatorScreen({ amount, currencyCode, onUse, onClose }: Props) {
               accessibilityLiveRegion="polite"
               numberOfLines={1}
               adjustsFontSizeToFit
-              style={[styles.result, { color: state.error ? palette.muted : palette.text }]}
+              style={[styles.result, { color: state.error ? colors.textSecondary : colors.textPrimary }]}
             >
-              {state.error ? translations.calculatorInvalid : display.current}
+              {state.error ? translations.calculator.calculatorInvalid : display.current}
             </Text>
             {KEYS.map((row, index) => (
               <View key={index} style={styles.row}>
@@ -114,13 +110,13 @@ function CalculatorScreen({ amount, currencyCode, onUse, onClose }: Props) {
                     style={({ pressed }) => [
                       styles.key,
                       {
-                        backgroundColor: column === 3 ? palette.action : palette.key,
-                        borderColor: palette.border,
+                        backgroundColor: column === 3 ? colors.calculatorAction : colors.calculatorKey,
+                        borderColor: colors.border,
                         opacity: pressed ? 0.7 : 1,
                       },
                     ]}
                   >
-                    <Text style={[styles.keyText, { color: column === 3 ? palette.accent : palette.text }]}>
+                    <Text style={[styles.keyText, { color: column === 3 ? colors.accent : colors.textPrimary }]}>
                       {labels[key] ?? key}
                     </Text>
                   </Pressable>

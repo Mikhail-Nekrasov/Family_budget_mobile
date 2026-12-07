@@ -45,7 +45,7 @@ export function useFormErrors<Field extends string>() {
       message,
       [
         {
-          text: translations.ok,
+          text: translations.common.ok,
           onPress: () => ref?.current?.focus(),
         },
       ],
@@ -57,7 +57,7 @@ export function useFormErrors<Field extends string>() {
     Alert.alert(
       '',
       message,
-      [{ text: translations.ok }],
+      [{ text: translations.common.ok }],
       { cancelable: false },
     );
   }

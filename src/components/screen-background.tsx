@@ -1,3 +1,4 @@
+import { useThemeColors } from '@/hooks/use-theme-colors';
 import type { PropsWithChildren } from 'react';
 import {
   Image,
@@ -10,13 +11,14 @@ export function ScreenBackground({
   children,
 }: PropsWithChildren) {
   const dark = useColorScheme() === 'dark';
+  const colors = useThemeColors();
 
   return (
     <View
       style={[
         styles.container,
         {
-          backgroundColor: dark ? '#111722' : '#F5F6F9',
+          backgroundColor: colors.background,
         },
       ]}
     >

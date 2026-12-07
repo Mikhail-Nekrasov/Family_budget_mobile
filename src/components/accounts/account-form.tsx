@@ -1,3 +1,6 @@
+import type { OperationPermissions } from '@/api/api-groups';
+import { useThemeColors } from '@/hooks/use-theme-colors';
+import { formStyles } from '@/components/form-styles';
 import { FormHeader } from '@/components/form-header';
 import { useSQLiteContext } from 'expo-sqlite';
 import { useEffect, useRef, useState, type ComponentRef } from 'react';
@@ -12,7 +15,6 @@ import {
   Text,
   TextInput,
   View,
-  useColorScheme
 } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -45,14 +47,21 @@ import { playCompletionFeedback } from '@/utils/haptic-feedback';
 import { parseAmountToMinor } from '@/utils/money';
 import { formatAmountInput, stripAmountGrouping } from '@/utils/format-amount-input';
 
+type SharedAccountView = {
+  title: string;
+  balanceLabel: string;
+  permissions?: OperationPermissions;
+  saveDisplay: (hidden: boolean, archived: boolean) => Promise<void>;
+};
 
 type Props = {
+  sharedView?: SharedAccountView;
   account?: Account;
   onSaved: () => void;
   onCancel: () => void;
 };
 
-export function AccountForm({ account, onSaved, onCancel }: Props) {
+export function AccountForm({ account, onSaved, onCancel, sharedView }: Props) {
   const bottomInset = useSafeAreaInsets().bottom;
   const database = useSQLiteContext();
   const { translations } = useLanguage();
@@ -98,24 +107,15 @@ export function AccountForm({ account, onSaved, onCancel }: Props) {
   const saving = pendingAction !== null;
 
   const savingRef = useRef(false);
-  const dark = useColorScheme() === 'dark';
+  const colors = useThemeColors();
 
-  const palette = dark
-    ? {
-        background: '#111722',
-        card: '#1C2432',
-        text: '#F0F3FA',
-        border: '#333F52',
-        accent: '#A0B8FF',
-        error: '#FF8A80',
-      }
-    : {
-        background: '#F5F6F9',
-        card: '#FFFFFF',
-        text: '#192238',
-        border: '#E0E5EE',
-        accent: '#365BBC',
-        error: '#C62828',
+  const palette = {
+        background: colors.background,
+        card: colors.surface,
+        text: colors.textPrimary,
+        border: colors.border,
+        accent: colors.accent,
+        error: colors.danger,
       };
 
   const inputStyle = [
@@ -129,12 +129,13 @@ export function AccountForm({ account, onSaved, onCancel }: Props) {
 
   const [canDelete, setCanDelete] = useState(false);
   const accountSyncId = account?.syncId;
+  const viewingSharedAccount = Boolean(sharedView);
 
   useEffect(() => {
     let active = true;
 
     async function checkDeletion() {
-      if (!accountSyncId) {
+      if (!accountSyncId || viewingSharedAccount) {
         return;
       }
 
@@ -161,7 +162,7 @@ export function AccountForm({ account, onSaved, onCancel }: Props) {
     return () => {
       active = false;
     };
-  }, [database, accountSyncId]);
+  }, [database, accountSyncId, viewingSharedAccount]);
 
   async function saveAccount() {
     if (savingRef.current) {
@@ -171,7 +172,7 @@ export function AccountForm({ account, onSaved, onCancel }: Props) {
     if (name.trim().length === 0) {
       showFieldError(
         'name',
-        translations.accountNameRequired,
+        translations.accounts.accountNameRequired,
         nameRef,
       );
       return;
@@ -189,7 +190,7 @@ export function AccountForm({ account, onSaved, onCancel }: Props) {
     if (openingBalanceMinor === null) {
       showFieldError(
         'openingBalance',
-        translations.invalidAmount,
+        translations.common.invalidAmount,
         openingBalanceRef,
       );
       return;
@@ -199,7 +200,9 @@ export function AccountForm({ account, onSaved, onCancel }: Props) {
     setPendingAction('save');
 
     try {
-      if (account) {
+      if (sharedView) {
+        await sharedView.saveDisplay(hidden, account?.archivedAt != null);
+      } else if (account) {
         await updateAccount(database, account.syncId, {
           name,
           description,
@@ -221,7 +224,7 @@ export function AccountForm({ account, onSaved, onCancel }: Props) {
     } catch (error) {
       console.warn('Failed to save account', error);
 
-      showFormError(translations.saveAccountError);
+      showFormError(translations.accounts.saveAccountError);
       return;
     } finally {
       savingRef.current = false;
@@ -249,13 +252,18 @@ export function AccountForm({ account, onSaved, onCancel }: Props) {
     setPendingAction(action);
 
     try {
+      if (sharedView && action !== 'delete') {
+        await sharedView.saveDisplay(hidden, action === 'archive');
+        onSaved();
+        return;
+      }
       await actions[action](database, account.syncId);
     } catch (error) {
       console.warn('Failed to change account', error);
 
       Alert.alert(
-        translations.error,
-        translations.accountActionError,
+        translations.common.error,
+        translations.accounts.accountActionError,
       );
       return;
     } finally {
@@ -273,15 +281,15 @@ export function AccountForm({ account, onSaved, onCancel }: Props) {
     }
 
     Alert.alert(
-      translations.deleteAccount,
-      translations.deleteAccountConfirmation(account.name),
+      translations.accounts.deleteAccountConfirmation(account.name),
+      undefined,
       [
         {
-          text: translations.cancel,
+          text: translations.common.cancel,
           style: 'cancel',
         },
         {
-          text: translations.deleteAccount,
+          text: translations.common.confirmAction,
           style: 'destructive',
           onPress: () => void changeAccount('delete'),
         },
@@ -292,9 +300,9 @@ export function AccountForm({ account, onSaved, onCancel }: Props) {
   return (
     <ScreenBackground>
       <SafeAreaView edges={['left', 'right', 'bottom']} style={styles.screen} {...outsideTapHandlers}>
-        <FormHeader title={account
-                ? translations.editAccount
-                : translations.newAccount} onBack={onCancel} disabled={saving} />
+        <FormHeader title={sharedView?.title ?? (account
+                ? translations.accounts.editAccount
+                : translations.accounts.newAccount)} onBack={onCancel} disabled={saving} />
         <KeyboardAvoidingView
           style={styles.screen}
           behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
@@ -307,22 +315,23 @@ export function AccountForm({ account, onSaved, onCancel }: Props) {
           >
 
             <Text style={[styles.label, { color: palette.text }]}>
-              {translations.accountName}
+              {translations.accounts.accountName}
             </Text>
 
             <TextInput
               ref={nameRef}
-              accessibilityLabel={translations.accountName}
+              accessibilityLabel={translations.accounts.accountName}
               value={name}
               onChangeText={(text) => {
                 setName(text);
                 clearError('name');
               }}
-              editable={!saving}
+              editable={!saving && !sharedView}
               returnKeyType="done"
               submitBehavior="blurAndSubmit"
               style={[
                 inputStyle,
+                sharedView && { opacity: 0.6 },
                 errors.name && {
                   borderColor: palette.error,
                 },
@@ -332,35 +341,39 @@ export function AccountForm({ account, onSaved, onCancel }: Props) {
             <FieldError message={errors.name} />
 
             <Text style={[styles.label, { color: palette.text }]}>
-              {translations.description}
+              {translations.common.description}
             </Text>
 
             <TextInput
-              accessibilityLabel={translations.description}
+              accessibilityLabel={translations.common.description}
               value={description}
               onChangeText={setDescription}
-              editable={!saving}
+              editable={!saving && !sharedView}
               multiline
               textAlignVertical="top"
-              style={[inputStyle, styles.description]}
+              style={[inputStyle, styles.description, sharedView && { opacity: 0.6 }]}
             />
 
+            {sharedView && <>
+              <Text style={[styles.label, { color: palette.text }]}>{translations.sharing.balanceHeading}</Text>
+              <Text style={[inputStyle, { opacity: 0.6 }]}>{sharedView.balanceLabel}</Text>
+            </>}
             <View style={styles.balanceCurrencyRow}>
               {!account && (
                 <View style={styles.balanceField}>
                   <Text style={[styles.label, { color: palette.text }]}>
-                    {translations.openingBalance}
+                    {translations.accounts.openingBalance}
                   </Text>
 
                   <TextInput
                     ref={openingBalanceRef}
-                    accessibilityLabel={translations.openingBalance}
+                    accessibilityLabel={translations.accounts.openingBalance}
                     value={formatAmountInput(openingBalance)}
                     onChangeText={(text) => {
                       setOpeningBalance(stripAmountGrouping(text));
                       clearError('openingBalance');
                     }}
-                    editable={!saving}
+                    editable={!saving && !sharedView}
                     keyboardType="numbers-and-punctuation"
                     autoCorrect={false}
                     style={[
@@ -376,7 +389,7 @@ export function AccountForm({ account, onSaved, onCancel }: Props) {
               )}
               <View style={styles.currencyColumn}>
                 <Text style={[styles.label, { color: palette.text }]}>
-                  {translations.currency}
+                  {translations.common.currency}
                 </Text>
 
                 {account ? (
@@ -393,7 +406,7 @@ export function AccountForm({ account, onSaved, onCancel }: Props) {
                     <Pressable
                       accessibilityRole="button"
                       accessibilityLabel={
-                        `${translations.currency}: ${currencyCode}`
+                        `${translations.common.currency}: ${currencyCode}`
                       }
                       accessibilityState={{
                         expanded: currencyExpanded,
@@ -483,59 +496,71 @@ export function AccountForm({ account, onSaved, onCancel }: Props) {
               </View>
               {account && (
                 <View style={styles.editHidden}>
-                  <AppSwitch label={translations.hideAccount} value={hidden} onValueChange={setHidden} disabled={saving} />
+                  <AppSwitch label={translations.accounts.hideAccount} value={hidden} onValueChange={setHidden} disabled={saving} />
                 </View>
               )}
             </View>
 
             {!account && (
               <View style={styles.newHidden}>
-                <AppSwitch label={translations.hideAccount} value={hidden} onValueChange={setHidden} disabled={saving} />
+                <AppSwitch label={translations.accounts.hideAccount} value={hidden} onValueChange={setHidden} disabled={saving} />
               </View>
             )}
 
-            <Text style={[styles.label, { color: palette.text }]}>
-              {translations.accountIcon}
-            </Text>
+            {!sharedView && <>
+              <Text style={[styles.label, { color: palette.text }]}>
+                {translations.icons.accountIcon}
+              </Text>
 
-            <CompactIconSelect
-              title={translations.accountIcon}
-              options={[
-                ...ACCOUNT_ICON_KEYS.map((key) => ({
-                  value: key,
-                  label: translations.accountIcons[key],
-                })),
-                ...ACCOUNT_CURRENCY_SYMBOLS.map((symbol) => ({
-                  value: `currency:${symbol}`,
-                  label: symbol,
-                })),
-              ]}
-              value={iconKey}
-              onChange={setIconKey}
-              disabled={saving}
-              colorSelectedOnly
-              getIconBackgroundColor={() => iconColor}
-              renderIcon={(key, color, size) => (
-                <AccountIcon
-                  iconKey={key}
-                  color={color}
-                  size={size}
-                />
-              )}
-            />
+              <CompactIconSelect
+                title={translations.icons.accountIcon}
+                options={[
+                  ...ACCOUNT_ICON_KEYS.map((key) => ({
+                    value: key,
+                    label: translations.icons.accountIcons[key],
+                  })),
+                  ...ACCOUNT_CURRENCY_SYMBOLS.map((symbol) => ({
+                    value: `currency:${symbol}`,
+                    label: symbol,
+                  })),
+                ]}
+                value={iconKey}
+                onChange={setIconKey}
+                disabled={saving || Boolean(sharedView)}
+                colorSelectedOnly
+                getIconBackgroundColor={() => iconColor}
+                renderIcon={(key, color, size) => (
+                  <AccountIcon
+                    iconKey={key}
+                    color={color}
+                    size={size}
+                  />
+                )}
+              />
 
-            <IconColorSelect
-              palette="account"
-              value={iconColor}
-              onChange={setIconColor}
-              disabled={saving}
-            />
+              <IconColorSelect
+                palette="account"
+                value={iconColor}
+                onChange={setIconColor}
+                disabled={saving || Boolean(sharedView)}
+              />
+            </>}
+            {sharedView?.permissions && <View style={{ gap: 8, marginTop: 16 }}>
+              <Text style={[styles.label, { color: palette.text }]}>{translations.sharing.yourPermissions}</Text>
+              <View style={[inputStyle, { gap: 6 }]}>
+                {sharedView.permissions.ownOperations && <Text style={{ color: palette.text }}>{translations.groups.ownOperations}</Text>}
+                {sharedView.permissions.otherOperations && <Text style={{ color: palette.text }}>{translations.groups.otherOperations}</Text>}
+                {!sharedView.permissions.ownOperations && !sharedView.permissions.otherOperations &&
+                  <Text style={{ color: palette.text }}>{translations.sharing.viewExistingOperations}</Text>}
+              </View>
+            </View>}
 
           </ScrollView>
         </KeyboardAvoidingView>
           <View style={[styles.actions, { marginBottom: -Math.min(24, bottomInset) }]}>
             <AppButton
-              title={pendingAction === 'save' ? translations.saving : translations.save}
+              title={pendingAction === 'save' ? translations.common.saving : translations.common.save}
+              variant="primary"
               rightIcon="check"
               loading={pendingAction === 'save'}
               disabled={saving}
@@ -548,8 +573,8 @@ export function AccountForm({ account, onSaved, onCancel }: Props) {
                 <AppButton
                   title={
                     account.archivedAt === null
-                      ? translations.archiveAccount
-                      : translations.restoreAccount
+                      ? translations.accounts.archiveAccount
+                      : translations.accounts.restoreAccount
                   }
                   rightIcon={account.archivedAt === null ? 'archive' : 'restore'}
                   loading={pendingAction === 'archive' || pendingAction === 'restore'}
@@ -564,9 +589,9 @@ export function AccountForm({ account, onSaved, onCancel }: Props) {
                   }
                 />
 
-                {canDelete && (
+                {!sharedView && canDelete && (
                   <AppButton
-                    title={translations.deleteAccount}
+                    title={translations.accounts.deleteAccount}
                     rightIcon="delete"
                     loading={pendingAction === 'delete'}
                     variant="danger"
@@ -579,7 +604,7 @@ export function AccountForm({ account, onSaved, onCancel }: Props) {
             )}
 
             <AppButton
-              title={translations.cancel}
+              title={translations.common.cancel}
               rightIcon="cancel"
               nativeGlass
               disabled={saving}
@@ -592,30 +617,7 @@ export function AccountForm({ account, onSaved, onCancel }: Props) {
 }
 
 const styles = StyleSheet.create({
-  screen: {
-    flex: 1,
-  },
-  content: {
-    paddingHorizontal: 20,
-    paddingVertical: 12,
-    gap: 6,
-  },
-  label: {
-    fontSize: 15,
-    fontWeight: '600',
-  },
-  input: {
-    borderWidth: 1,
-    borderRadius: 12,
-    padding: 14,
-    fontSize: 16,
-    minHeight: 48,
-  },
-  description: {
-    height: 62,
-    paddingVertical: 8,
-    lineHeight: 22,
-  },
+  ...formStyles,
   balanceCurrencyRow: {
     flexDirection: 'row',
     alignItems: 'flex-start',
@@ -649,12 +651,6 @@ const styles = StyleSheet.create({
     borderWidth: 2,
     borderRadius: 12,
     gap: 6,
-  },
-  actions: {
-    paddingHorizontal: 20,
-    paddingTop: 8,
-    paddingBottom: 10,
-    gap: 12,
   },
   currencyField: {
     flexDirection: 'row',

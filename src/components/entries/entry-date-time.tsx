@@ -1,8 +1,9 @@
+import { FormScreen } from '@/components/form-screen';
+import { useThemeColors } from '@/hooks/use-theme-colors';
 import ExpoDateTimePicker from '@expo/ui/community/datetime-picker';
 import { useState } from 'react';
 import {
   Keyboard,
-  Modal,
   Platform,
   Pressable,
   ScrollView,
@@ -37,25 +38,10 @@ export function EntryDateTime({
 }: EntryDateTimeProps) {
   const { translations, locale } = useLanguage();
   const dark = useColorScheme() === 'dark';
+  const colors = useThemeColors();
 
   const [mode, setMode] = useState<PickerMode | null>(null);
   const [draft, setDraft] = useState(() => new Date(value.getTime()));
-
-  const palette = dark
-    ? {
-        background: '#111722',
-        card: '#1C2432',
-        text: '#F0F3FA',
-        border: '#333F52',
-        accent: '#A0B8FF',
-      }
-    : {
-        background: '#F5F6F9',
-        card: '#FFFFFF',
-        text: '#192238',
-        border: '#E0E5EE',
-        accent: '#365BBC',
-      };
 
   function openPicker(nextMode: PickerMode) {
     if (disabled) {
@@ -138,8 +124,8 @@ export function EntryDateTime({
       <View style={styles.container}>
         {(['date', 'time'] as const).map((pickerMode) => {
           const label = pickerMode === 'date'
-            ? translations.entryDate
-            : translations.entryTime;
+            ? translations.entries.entryDate
+            : translations.entries.entryTime;
 
           return (
             <Pressable
@@ -155,8 +141,8 @@ export function EntryDateTime({
                 styles.field,
                 {
                   flex: pickerMode === 'date' ? 1.5 : 1,
-                  backgroundColor: palette.card,
-                  borderColor: palette.border,
+                  backgroundColor: colors.surface,
+                  borderColor: colors.border,
                   opacity: disabled ? 0.45 : pressed ? 0.75 : 1,
                 },
               ]}
@@ -165,7 +151,7 @@ export function EntryDateTime({
                 numberOfLines={1}
                 style={[
                   styles.label,
-                  { color: palette.text },
+                  { color: colors.textPrimary },
                 ]}
               >
                 {label}
@@ -177,7 +163,7 @@ export function EntryDateTime({
                 minimumFontScale={0.8}
                 style={[
                   styles.value,
-                  { color: palette.accent },
+                  { color: colors.accent },
                 ]}
               >
                 {formatValue(value, pickerMode)}
@@ -187,18 +173,15 @@ export function EntryDateTime({
         })}
       </View>
 
-      <Modal
+      <FormScreen
         visible={mode !== null}
-        animationType="slide"
-        presentationStyle="fullScreen"
-        backdropColor={palette.background}
-        onRequestClose={closePicker}
+        onBack={closePicker}
       >
         {mode !== null && (
           <SafeAreaProvider
             style={[
               styles.screen,
-              { backgroundColor: palette.background },
+              { backgroundColor: colors.background },
             ]}
           >
             <ScreenBackground>
@@ -210,12 +193,12 @@ export function EntryDateTime({
                   <Text
                     style={[
                       styles.title,
-                      { color: palette.text },
+                      { color: colors.textPrimary },
                     ]}
                   >
                     {mode === 'date'
-                      ? translations.entryDate
-                      : translations.entryTime}
+                      ? translations.entries.entryDate
+                      : translations.entries.entryTime}
                   </Text>
 
                   {mode === 'date' ? (
@@ -229,7 +212,7 @@ export function EntryDateTime({
                       <View
                         style={[
                           styles.pickerPanel,
-                          { backgroundColor: palette.card },
+                          { backgroundColor: colors.surface },
                         ]}
                       >
                         <ExpoDateTimePicker
@@ -243,7 +226,7 @@ export function EntryDateTime({
                           }
                           locale={locale.replace(/-/g, '_')}
                           themeVariant={dark ? 'dark' : 'light'}
-                          accentColor={palette.accent}
+                          accentColor={colors.accent}
                           onValueChange={(_, selectedDate) =>
                             updateDraft(selectedDate)
                           }
@@ -251,7 +234,7 @@ export function EntryDateTime({
                       </View>
 
                       <AppButton
-                        title={translations.now}
+                        title={translations.periods.now}
                         keepTitleCentered
                         rightIcon="clock"
                         nativeGlass
@@ -263,7 +246,7 @@ export function EntryDateTime({
 
                 <View style={styles.actions}>
                   <AppButton
-                    title={translations.select}
+                    title={translations.common.select}
                     keepTitleCentered
                     rightIcon="check"
                     nativeGlass
@@ -272,7 +255,7 @@ export function EntryDateTime({
                   />
 
                   <AppButton
-                    title={translations.cancel}
+                    title={translations.common.cancel}
                     keepTitleCentered
                     rightIcon="cancel"
                     nativeGlass
@@ -283,7 +266,7 @@ export function EntryDateTime({
             </ScreenBackground>
           </SafeAreaProvider>
         )}
-      </Modal>
+      </FormScreen>
     </>
   );
 }

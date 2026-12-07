@@ -1,4 +1,5 @@
-import { View, useColorScheme } from 'react-native';
+import { useThemeColors } from '@/hooks/use-theme-colors';
+import { View } from 'react-native';
 
 import { AccountIcon } from '@/components/accounts/account-icon';
 import { CategoryIcon } from '@/components/categories/category-icon';
@@ -17,8 +18,8 @@ export function IconBadge({
   color,
   size = 44,
 }: Props) {
-  const dark = useColorScheme() === 'dark';
-  const foreground = color ? iconForeground(color) : dark ? '#F0F3FA' : '#192238';
+  const colors = useThemeColors();
+  const foreground = color ? iconForeground(color) : colors.textPrimary;
   const Icon = kind === 'account'
     ? AccountIcon
     : CategoryIcon;

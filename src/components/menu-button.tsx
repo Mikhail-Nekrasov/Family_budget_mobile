@@ -1,24 +1,24 @@
-import { GlassView } from 'expo-glass-effect';
+import { ThemedGlassView } from '@/components/themed-glass-view';
+import { useThemeColors } from '@/hooks/use-theme-colors';
 import { DrawerToggleButton } from 'expo-router/drawer';
 import {
   StyleSheet,
   View,
-  useColorScheme,
 } from 'react-native';
 
 export function MenuButton() {
-  const dark = useColorScheme() === 'dark';
+  const colors = useThemeColors();
 
   return (
     <View style={styles.container}>
-      <GlassView
+      <ThemedGlassView
         glassEffectStyle="regular"
         style={styles.glass}
       >
         <DrawerToggleButton
-          tintColor={dark ? '#F0F3FA' : '#192238'}
+          tintColor={colors.textPrimary}
         />
-      </GlassView>
+      </ThemedGlassView>
     </View>
   );
 }

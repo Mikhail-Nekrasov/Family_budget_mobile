@@ -1,27 +1,31 @@
+import type { ReactNode } from 'react';
+import { ThemedGlassView } from '@/components/themed-glass-view';
+import { useThemeColors } from '@/hooks/use-theme-colors';
 import { BlurView } from 'expo-blur';
-import { GlassView, isGlassEffectAPIAvailable, isLiquidGlassAvailable } from 'expo-glass-effect';
+import { isGlassEffectAPIAvailable, isLiquidGlassAvailable } from 'expo-glass-effect';
 import { Pressable, StyleSheet, Text, View, useColorScheme } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import Svg, { Path } from 'react-native-svg';
 
 import { useLanguage } from '@/hooks/use-language';
 
-export function FormHeader({ title, onBack, disabled }: {
-  title: string; onBack: () => void; disabled: boolean;
+export function FormHeader({ title, onBack, disabled, right }: {
+  title: string; onBack: () => void; disabled: boolean; right?: ReactNode;
 }) {
-  const { language } = useLanguage();
+  const { translations } = useLanguage();
   const dark = useColorScheme() === 'dark';
-  const color = dark ? '#F0F3FA' : '#192238';
+  const colors = useThemeColors();
+  const color = colors.textPrimary;
   const nativeGlass = isGlassEffectAPIAvailable() && isLiquidGlassAvailable();
   return (
-    <SafeAreaView edges={['top']} style={{ backgroundColor: dark ? '#111722' : '#F5F6F9' }}>
-      <View style={[styles.header, { borderBottomColor: dark ? '#333F52' : '#E0E5EE' }]}>
+    <SafeAreaView edges={['top']} style={{ backgroundColor: colors.background }}>
+      <View style={[styles.header, { borderBottomColor: colors.border }]}>
       <Pressable accessibilityRole="button"
-        accessibilityLabel={{ en: 'Back', ru: 'Назад', fi: 'Takaisin', fr: 'Retour', es: 'Atrás' , vi: "Quay lại" }[language]}
+        accessibilityLabel={translations.common.back}
         disabled={disabled} onPress={onBack}
         style={({ pressed }) => [styles.button, { opacity: disabled ? 0.4 : pressed ? 0.65 : 1 }]}>
         {nativeGlass
-          ? <GlassView pointerEvents="none" glassEffectStyle="regular" style={StyleSheet.absoluteFill} />
+          ? <ThemedGlassView pointerEvents="none" glassEffectStyle="regular" style={StyleSheet.absoluteFill} />
           : <BlurView pointerEvents="none" intensity={35} tint={dark ? 'dark' : 'light'}
               style={StyleSheet.absoluteFill} />}
         <Svg width={22} height={28} viewBox="0 0 22 28" accessible={false}>
@@ -30,7 +34,7 @@ export function FormHeader({ title, onBack, disabled }: {
         </Svg>
       </Pressable>
       <Text accessibilityRole="header" style={[styles.title, { color }]}>{title}</Text>
-      <View style={styles.balance} />
+      <View style={styles.balance}>{right}</View>
       </View>
     </SafeAreaView>
   );
@@ -43,5 +47,5 @@ const styles = StyleSheet.create({
     alignItems: 'center', justifyContent: 'center', borderWidth: StyleSheet.hairlineWidth,
     borderColor: 'rgba(140, 150, 170, 0.35)' },
   title: { flex: 1, textAlign: 'center', fontSize: 18, fontWeight: '600' },
-  balance: { width: 44 },
+  balance: { width: 44, alignItems: 'center' },
 });

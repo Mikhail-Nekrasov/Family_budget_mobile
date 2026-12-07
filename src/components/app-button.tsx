@@ -1,7 +1,8 @@
+import { ThemedGlassView } from '@/components/themed-glass-view';
+import { useThemeColors } from '@/hooks/use-theme-colors';
 import { ActionIcon, type ActionIconName } from '@/components/icons/action-icon';
 import { BlurView } from 'expo-blur';
 import {
-  GlassView,
   isGlassEffectAPIAvailable,
   isLiquidGlassAvailable,
 } from 'expo-glass-effect';
@@ -11,10 +12,9 @@ import {
   Pressable,
   StyleSheet,
   Text,
+  View,
   useColorScheme,
-  View
 } from 'react-native';
-
 
 type AppButtonProps = {
   title: string;
@@ -24,7 +24,7 @@ type AppButtonProps = {
   rightSymbol?: string;
   rightIcon?: ActionIconName;
   nativeGlass?: boolean;
-  variant?: 'default' | 'danger';
+  variant?: 'default' | 'danger' | 'primary' | 'primaryDanger';
   keepTitleCentered?: boolean;
   compact?: boolean;
   iconOnly?: boolean;
@@ -45,7 +45,8 @@ export function AppButton({
   variant = 'default',
   titleOffsetX = 0,
 }: AppButtonProps) {
-  const dark = useColorScheme() === 'dark';
+  const colors = useThemeColors();
+  const blurTint = useColorScheme() === 'dark' ? 'dark' : 'light';
   const unavailable = disabled || loading;
   const useNativeGlass =
     nativeGlass &&
@@ -53,21 +54,16 @@ export function AppButton({
     isGlassEffectAPIAvailable() &&
     isLiquidGlassAvailable();
 
-  const palette = dark
-    ? {
-        text: variant === 'danger' ? '#FF8A80' : '#A0B8FF',
-        edgeTop: 'rgba(255, 255, 255, 0.45)',
-        edgeLeft: 'rgba(255, 255, 255, 0.25)',
-        edgeShadow: 'rgba(255, 255, 255, 0.12)',
-        highlight: 'rgba(255, 255, 255, 0.18)',
-      }
-    : {
-        text: variant === 'danger' ? '#C62828' : '#365BBC',
-        edgeTop: 'rgba(255, 255, 255, 0.95)',
-        edgeLeft: 'rgba(255, 255, 255, 0.75)',
-        edgeShadow: 'rgba(54, 91, 188, 0.18)',
-        highlight: 'rgba(255, 255, 255, 0.65)',
-      };
+  const highlighted = variant === 'primary' || variant === 'primaryDanger';
+  const palette = {
+    text: variant === 'primary'
+      ? colors.primaryButtonText
+      : variant === 'danger' || variant === 'primaryDanger' ? colors.danger : colors.accent,
+    edgeTop: colors.glassEdgeTop,
+    edgeLeft: colors.glassEdgeLeft,
+    edgeShadow: colors.glassEdgeShadow,
+    highlight: highlighted ? 'rgba(255, 255, 255, 0.18)' : colors.glassHighlight,
+  };
 
   return (
     <Pressable
@@ -92,8 +88,9 @@ export function AppButton({
       ]}
     >
       {useNativeGlass ? (
-        <GlassView
+        <ThemedGlassView
           glassEffectStyle="regular"
+          tintColor={highlighted ? colors.primaryButtonTint : undefined}
           pointerEvents="none"
           style={[
             StyleSheet.absoluteFill,
@@ -104,13 +101,20 @@ export function AppButton({
         <>
           <BlurView
             intensity={15}
-            tint="default"
+            tint={blurTint}
             pointerEvents="none"
             style={[
               StyleSheet.absoluteFill,
               styles.blur,
             ]}
           />
+
+          {highlighted && (
+            <View
+              pointerEvents="none"
+              style={[StyleSheet.absoluteFill, { backgroundColor: colors.primaryButtonTint }]}
+            />
+          )}
 
           <LinearGradient
             colors={[

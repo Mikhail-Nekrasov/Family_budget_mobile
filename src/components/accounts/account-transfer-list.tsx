@@ -1,9 +1,9 @@
+import { useThemeColors } from '@/hooks/use-theme-colors';
 import { createContext, useContext, useEffect, useRef, useState, type ComponentProps } from 'react';
 import {
   FlatList,
   StyleSheet,
   View,
-  useColorScheme,
   type FlatListProps,
   type LayoutRectangle,
 } from 'react-native';
@@ -140,9 +140,9 @@ export function AccountTransferList({
   const ignorePressUntil = useRef(0);
   const [previewId, setPreviewId] = useState<string | null>(null);
   const previewAccount = accounts.find((account) => account.syncId === previewId);
-  const dark = useColorScheme() === 'dark';
-  const sourceColor = dark ? '#A0B8FF' : '#365BBC';
-  const targetColor = dark ? '#7BD4B0' : '#217E5D';
+  const colors = useThemeColors();
+  const sourceColor = colors.accent;
+  const targetColor = colors.income;
 
   const list = useAnimatedRef<FlatList<Account>>();
   const frames = useSharedValue<Frames>({});
@@ -296,7 +296,7 @@ export function AccountTransferList({
               importantForAccessibility="no-hide-descendants"
               style={[
                 styles.preview,
-                { backgroundColor: dark ? '#1C2432' : '#F5F6F9' },
+                { backgroundColor: colors.subtleSurface },
                 previewStyle,
               ]}
             >

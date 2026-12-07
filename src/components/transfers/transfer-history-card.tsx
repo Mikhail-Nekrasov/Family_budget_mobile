@@ -1,8 +1,10 @@
+import { useThemeColors } from '@/hooks/use-theme-colors';
 import { BlurView } from 'expo-blur';
 import { LinearGradient } from 'expo-linear-gradient';
-import { Pressable, StyleSheet, Text, View, useColorScheme } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 import Svg, { Path } from 'react-native-svg';
 
+import { OperationAuthorBadge } from '@/components/groups/operation-author-badge';
 import { ActionIcon } from '@/components/icons/action-icon';
 import { IconBadge } from '@/components/icons/icon-badge';
 import { useLanguage } from '@/hooks/use-language';
@@ -11,17 +13,20 @@ import { formatExchangeRate, formatMoney } from '@/utils/format-money';
 import { rateFromAmounts } from '@/utils/money';
 
 function TransferAccountBadge({
-  iconKey, iconColor, archived, textColor, badgeColor,
+  iconKey, iconColor, archived, textColor, badgeColor, authorId, authorName,
 }: {
   iconKey: string;
   iconColor: string | null;
   archived: boolean;
   textColor: string;
   badgeColor: string;
+  authorId?: number | null;
+  authorName?: string | null;
 }) {
   return (
     <View style={styles.accountIcon}>
       <IconBadge kind="account" iconKey={iconKey} color={iconColor} size={32} />
+      <OperationAuthorBadge id={authorId} name={authorName} />
       {archived && (
         <View style={[styles.archiveBadge, { backgroundColor: badgeColor, borderColor: badgeColor }]}>
           <ActionIcon name="archive" color={textColor} size={12} />
@@ -34,12 +39,9 @@ function TransferAccountBadge({
 export function TransferHistoryCard({
   transfer,
   onPress,
-}: { transfer: TransferHistoryItem; onPress: () => void }) {
+}: { transfer: TransferHistoryItem; onPress?: () => void }) {
   const { locale, translations } = useLanguage();
-  const dark = useColorScheme() === 'dark';
-  const palette = dark
-    ? { text: '#F0F3FA', muted: '#A8B3C5', top: '#FFFFFF73', left: '#FFFFFF40', edge: '#FFFFFF1F', highlight: '#FFFFFF2E' }
-    : { text: '#192238', muted: '#6C7890', top: '#FFFFFFF2', left: '#FFFFFFBF', edge: '#365BBC2E', highlight: '#FFFFFFA6' };
+  const colors = useThemeColors();
   const date = new Intl.DateTimeFormat(locale, {
     day: 'numeric',
     month: 'short',
@@ -47,9 +49,12 @@ export function TransferHistoryCard({
     hour: '2-digit',
     minute: '2-digit',
   }).format(new Date(transfer.dateTime));
-  const debit = formatMoney(transfer.amountMinor, transfer.sourceCurrencyCode, locale);
+  const fromName = transfer.fromName || translations.sharing.privateAccount;
+  const toName = transfer.toName || translations.sharing.privateAccount;
+  const debit = transfer.disclosedDirection === 'INCOMING' ? null
+    : formatMoney(transfer.amountMinor, transfer.sourceCurrencyCode, locale);
   const crossCurrency = transfer.sourceCurrencyCode !== transfer.targetCurrencyCode;
-  const credit = crossCurrency
+  const credit = crossCurrency || transfer.disclosedDirection === 'INCOMING'
     ? formatMoney(transfer.targetAmountMinor, transfer.targetCurrencyCode, locale)
     : null;
   const rate = crossCurrency
@@ -59,17 +64,17 @@ export function TransferHistoryCard({
     ), transfer.sourceCurrencyCode, transfer.targetCurrencyCode, locale)
     : null;
 
-  const archiveSuffix = ` (${translations.accountArchived})`;
-  const badgeColor = dark ? '#29354B' : '#FFFFFF';
+  const archiveSuffix = ` (${translations.accounts.accountArchived})`;
+  const badgeColor = colors.calculatorKey;
 
   return (
     <Pressable
-      accessibilityRole="button"
+      accessibilityRole={onPress ? 'button' : undefined}
       accessibilityLabel={[
-        translations.editTransfer,
+        onPress && translations.transfers.editTransfer,
         date,
-        `${translations.transferFrom}: ${transfer.fromName}${transfer.fromArchivedAt ? archiveSuffix : ''}, ${debit}`,
-        `${translations.transferTo}: ${transfer.toName}${transfer.toArchivedAt ? archiveSuffix : ''}${credit ? `, ${credit}` : ''}`,
+        `${translations.transfers.transferFrom}: ${fromName}${transfer.fromArchivedAt ? archiveSuffix : ''}${debit ? `, ${debit}` : ''}`,
+        `${translations.transfers.transferTo}: ${toName}${transfer.toArchivedAt ? archiveSuffix : ''}${credit ? `, ${credit}` : ''}`,
         rate,
       ].filter(Boolean).join('. ')}
       onPress={onPress}
@@ -82,7 +87,7 @@ export function TransferHistoryCard({
         style={[StyleSheet.absoluteFill, styles.blur]}
       />
       <LinearGradient
-        colors={[palette.highlight, '#FFFFFF00']}
+        colors={[colors.glassHighlightHex, '#FFFFFF00']}
         start={{ x: 0.1, y: 0 }}
         end={{ x: 0.5, y: 1 }}
         pointerEvents="none"
@@ -91,33 +96,35 @@ export function TransferHistoryCard({
       <View
         pointerEvents="none"
         style={[styles.edge, {
-          borderTopColor: palette.top,
-          borderLeftColor: palette.left,
-          borderRightColor: palette.edge,
-          borderBottomColor: palette.edge,
+          borderTopColor: colors.glassEdgeTopHex,
+          borderLeftColor: colors.glassEdgeLeftHex,
+          borderRightColor: colors.glassEdgeShadowHex,
+          borderBottomColor: colors.glassEdgeShadowHex,
         }]}
       />
       <View style={styles.metadata}>
-        <Text style={[styles.details, styles.date, { color: palette.muted }]}>{date}</Text>
-        {rate && <Text style={[styles.details, styles.rate, { color: palette.muted }]}>{rate}</Text>}
+        <Text style={[styles.details, styles.date, { color: colors.textSecondary }]}>{date}</Text>
+        {rate && <Text style={[styles.details, styles.rate, { color: colors.textSecondary }]}>{rate}</Text>}
       </View>
       <View style={styles.accountRow}>
         <TransferAccountBadge
+          authorId={transfer.authorId}
+          authorName={transfer.authorName}
           iconKey={transfer.fromIconKey}
           iconColor={transfer.fromIconColor}
           archived={transfer.fromArchivedAt !== null}
-          textColor={palette.text}
+          textColor={colors.textPrimary}
           badgeColor={badgeColor}
         />
-        <Text numberOfLines={2} style={[styles.accountName, { color: palette.text }]}>
-          {transfer.fromName}
-          {transfer.fromArchivedAt && <Text style={{ color: palette.muted }}>{archiveSuffix}</Text>}
+        <Text numberOfLines={2} style={[styles.accountName, { color: colors.textPrimary }]}>
+          {fromName}
+          {transfer.fromArchivedAt && <Text style={{ color: colors.textSecondary }}>{archiveSuffix}</Text>}
         </Text>
-        <Text style={[styles.amount, { color: palette.text }]}>{debit}</Text>
+        <Text style={[styles.amount, { color: colors.textPrimary }]}>{debit}</Text>
       </View>
       <View accessible={false} style={styles.direction}>
         <Svg width={16} height={16} viewBox="0 0 24 24" accessible={false}>
-          <Path d="M12 4v15m-5-5 5 5 5-5" fill="none" stroke={palette.muted} strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" />
+          <Path d="M12 4v15m-5-5 5 5 5-5" fill="none" stroke={colors.textSecondary} strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" />
         </Svg>
       </View>
       <View style={styles.accountRow}>
@@ -125,14 +132,14 @@ export function TransferHistoryCard({
           iconKey={transfer.toIconKey}
           iconColor={transfer.toIconColor}
           archived={transfer.toArchivedAt !== null}
-          textColor={palette.text}
+          textColor={colors.textPrimary}
           badgeColor={badgeColor}
         />
-        <Text numberOfLines={2} style={[styles.accountName, { color: palette.text }]}>
-          {transfer.toName}
-          {transfer.toArchivedAt && <Text style={{ color: palette.muted }}>{archiveSuffix}</Text>}
+        <Text numberOfLines={2} style={[styles.accountName, { color: colors.textPrimary }]}>
+          {toName}
+          {transfer.toArchivedAt && <Text style={{ color: colors.textSecondary }}>{archiveSuffix}</Text>}
         </Text>
-        {credit && <Text style={[styles.amount, { color: palette.text }]}>{credit}</Text>}
+        {credit && <Text style={[styles.amount, { color: colors.textPrimary }]}>{credit}</Text>}
       </View>
     </Pressable>
   );

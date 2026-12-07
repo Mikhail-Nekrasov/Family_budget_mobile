@@ -1,5 +1,7 @@
+import { FormScreen } from '@/components/form-screen';
+import { useThemeColors } from '@/hooks/use-theme-colors';
 import { useState } from 'react';
-import { Keyboard, Modal, Pressable, ScrollView, StyleSheet, Text, View, useColorScheme } from 'react-native';
+import { Keyboard, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 
 import { AppButton } from '@/components/app-button';
@@ -7,6 +9,8 @@ import { ScreenBackground } from '@/components/screen-background';
 import {
   ACCOUNT_ICON_COLOR_ROWS,
   ICON_COLOR_ROWS,
+  GROUP_ICON_COLOR_ROWS,
+  QUICK_GROUP_ICON_COLORS,
   QUICK_ACCOUNT_ICON_COLORS,
   QUICK_ICON_COLORS,
   iconForeground,
@@ -14,7 +18,7 @@ import {
 import { useLanguage } from '@/hooks/use-language';
 
 type Props = {
-  palette: 'account' | 'category';
+  palette: 'account' | 'category' | 'group';
   value: string | null;
   onChange: (value: string | null) => void;
   disabled?: boolean;
@@ -22,31 +26,33 @@ type Props = {
 
 export function IconColorSelect({ palette, value, onChange, disabled = false }: Props) {
   const { translations } = useLanguage();
-  const dark = useColorScheme() === 'dark';
-  const background = dark ? '#111722' : '#F5F6F9';
-  const text = dark ? '#F0F3FA' : '#192238';
-  const accent = dark ? '#A0B8FF' : '#365BBC';
+  const colors = useThemeColors();
+  const background = colors.background;
+  const text = colors.textPrimary;
+  const accent = colors.accent;
   const [expanded, setExpanded] = useState(false);
   const [pending, setPending] = useState(value);
-  const isAccount = palette === 'account';
-  const rows = isAccount ? ACCOUNT_ICON_COLOR_ROWS : ICON_COLOR_ROWS;
-  const quick: string[] = [
-    ...(isAccount ? QUICK_ACCOUNT_ICON_COLORS : QUICK_ICON_COLORS),
-  ];
+  const palettes = {
+    account: { rows: ACCOUNT_ICON_COLOR_ROWS, quick: QUICK_ACCOUNT_ICON_COLORS },
+    category: { rows: ICON_COLOR_ROWS, quick: QUICK_ICON_COLORS },
+    group: { rows: GROUP_ICON_COLOR_ROWS, quick: QUICK_GROUP_ICON_COLORS },
+  };
+  const { rows, quick: defaults } = palettes[palette];
+  const quick: string[] = [...defaults];
   if (value !== null && !quick.includes(value)) quick[3] = value;
 
-  function swatch(color: string | null, modal = false) {
-    const selected = color === (modal ? pending : value);
+  function swatch(color: string | null, inPicker = false) {
+    const selected = color === (inPicker ? pending : value);
     return (
       <Pressable
         key={color ?? 'none'}
         accessibilityRole="radio"
-        accessibilityLabel={color ? `${translations.iconColor}: ${color}` : translations.noIconColor}
+        accessibilityLabel={color ? `${translations.icons.iconColor}: ${color}` : translations.icons.noIconColor}
         accessibilityState={{ checked: selected, disabled }}
         disabled={disabled}
         onPress={() => {
           Keyboard.dismiss();
-          if (modal) setPending(color); else onChange(color);
+          if (inPicker) setPending(color); else onChange(color);
         }}
         style={({ pressed }) => [styles.cell, { opacity: disabled ? 0.45 : pressed ? 0.7 : 1 }]}
       >
@@ -70,13 +76,13 @@ export function IconColorSelect({ palette, value, onChange, disabled = false }: 
 
   return (
     <>
-      <Text style={[styles.label, { color: text }]}>{translations.iconColor}</Text>
+      <Text style={[styles.label, { color: text }]}>{translations.icons.iconColor}</Text>
       <View style={styles.row}>
         {quick.map((color) => swatch(color))}
         {swatch(null)}
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={translations.moreColors}
+          accessibilityLabel={translations.icons.moreColors}
           disabled={disabled}
           onPress={() => {
             Keyboard.dismiss();
@@ -90,12 +96,12 @@ export function IconColorSelect({ palette, value, onChange, disabled = false }: 
           </View>
         </Pressable>
       </View>
-      <Modal visible={expanded} animationType="slide" presentationStyle="fullScreen" backdropColor={background} onRequestClose={() => setExpanded(false)}>
+      <FormScreen visible={expanded} onBack={() => setExpanded(false)}>
         {expanded && (
           <SafeAreaProvider style={[styles.screen, { backgroundColor: background }]}>
             <ScreenBackground>
               <SafeAreaView style={styles.screen}>
-                <Text style={[styles.title, { color: text }]}>{translations.iconColor}</Text>
+                <Text style={[styles.title, { color: text }]}>{translations.icons.iconColor}</Text>
                 <ScrollView style={styles.screen} contentContainerStyle={styles.palette}>
                   {rows.map((row) => (
                     <View key={row[0]} style={styles.paletteRow}>
@@ -105,7 +111,7 @@ export function IconColorSelect({ palette, value, onChange, disabled = false }: 
                 </ScrollView>
                 <View style={styles.actions}>
                   <AppButton
-                  title={translations.select}
+                  title={translations.common.select}
                   keepTitleCentered
                   rightIcon="check"
                   nativeGlass
@@ -113,7 +119,7 @@ export function IconColorSelect({ palette, value, onChange, disabled = false }: 
                   onPress={() => { onChange(pending); setExpanded(false); }}
                 />
                   <AppButton
-                    title={translations.cancel}
+                    title={translations.common.cancel}
                     keepTitleCentered
                     rightIcon="cancel"
                     nativeGlass
@@ -124,7 +130,7 @@ export function IconColorSelect({ palette, value, onChange, disabled = false }: 
             </ScreenBackground>
           </SafeAreaProvider>
         )}
-      </Modal>
+      </FormScreen>
     </>
   );
 }

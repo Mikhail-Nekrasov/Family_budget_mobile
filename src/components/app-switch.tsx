@@ -1,19 +1,21 @@
-import { Platform, StyleSheet, Switch, Text, View, useColorScheme } from 'react-native';
+import { useThemeColors } from '@/hooks/use-theme-colors';
+import { Platform, StyleSheet, Switch, Text, View } from 'react-native';
 
 type Props = {
   label: string;
   value: boolean;
   onValueChange: (value: boolean) => void;
   disabled?: boolean;
+  formLabel?: boolean;
 };
 
-export function AppSwitch({ label, value, onValueChange, disabled }: Props) {
-  const dark = useColorScheme() === 'dark';
-  const off = dark ? '#475265' : '#B9C1D0';
+export function AppSwitch({ label, value, onValueChange, disabled, formLabel }: Props) {
+  const colors = useThemeColors();
+  const off = colors.switchTrackOff;
 
   return (
     <View style={styles.row}>
-      <Text style={[styles.label, { color: dark ? '#F0F3FA' : '#192238' }]}>{label}</Text>
+      <Text style={[styles.label, formLabel && styles.formLabel, { color: colors.textPrimary }]}>{label}</Text>
       <Switch
         accessibilityLabel={label}
         value={value}
@@ -34,6 +36,7 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     gap: 8,
   },
+  formLabel: { fontSize: 15, textAlign: 'left' },
   label: {
     flexShrink: 1,
     fontSize: 14,

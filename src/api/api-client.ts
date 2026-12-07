@@ -79,6 +79,7 @@ export async function apiRequest(
         getErrorMessage(data) ??
           `Request failed: HTTP ${response.status}`,
         data,
+        path.split('?', 1)[0],
       );
     }
 

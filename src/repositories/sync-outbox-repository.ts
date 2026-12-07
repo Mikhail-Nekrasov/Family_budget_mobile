@@ -86,8 +86,12 @@ export async function queueSyncUpdate(
 
   if (latest?.attempts === 0 && (latest.operation === 'CREATE' || latest.operation === 'UPDATE')) {
     await transaction.runAsync(
-      'UPDATE sync_outbox SET payload_json = ? WHERE command_id = ?',
-      JSON.stringify(latest.operation === 'CREATE' ? { ...createFields, ...payload } : {
+      `UPDATE sync_outbox SET payload_json = ?,
+        created_at = CASE WHEN operation = 'UPDATE' THEN strftime('%Y-%m-%dT%H:%M:%fZ', 'now') ELSE created_at END
+        WHERE command_id = ?`,
+      JSON.stringify(latest.operation === 'CREATE' ? {
+        ...createFields, ...payload, creationEventTime: JSON.parse(latest.payloadJson).creationEventTime,
+      } : {
         ...payload,
         conflictBase: JSON.parse(latest.payloadJson).conflictBase,
       }),

@@ -1,13 +1,13 @@
+import { FormScreen } from '@/components/form-screen';
+import { useThemeColors } from '@/hooks/use-theme-colors';
 import { useState, type ReactNode } from 'react';
 import {
   FlatList,
   Keyboard,
-  Modal,
   Pressable,
   StyleSheet,
   Text,
   View,
-  useColorScheme,
 } from 'react-native';
 import {
   SafeAreaProvider,
@@ -65,29 +65,20 @@ export function CompactIconSelect({
   renderCreateForm,
 }: CompactIconSelectProps) {
   const { translations } = useLanguage();
-  const dark = useColorScheme() === 'dark';
+  const colors = useThemeColors();
   const [expanded, setExpanded] = useState(false);
   const [pendingValue, setPendingValue] = useState<string | null>(
     value,
   );
   const [creating, setCreating] = useState(false);
 
-  const palette = dark
-    ? {
-        background: '#111722',
-        text: '#F0F3FA',
-        border: '#333F52',
-        accent: '#A0B8FF',
-        selected: 'rgba(160, 184, 255, 0.12)',
-        card: '#1C2432',
-      }
-    : {
-        background: '#F5F6F9',
-        text: '#192238',
-        border: '#E0E5EE',
-        accent: '#365BBC',
-        selected: 'rgba(54, 91, 188, 0.08)',
-        card: '#FFFFFF',
+  const palette = {
+        background: colors.background,
+        text: colors.textPrimary,
+        border: colors.border,
+        accent: colors.accent,
+        selected: colors.selectedBackground,
+        card: colors.surface,
       };
 
   const previewOptions: IconSelectOption[] =
@@ -148,10 +139,10 @@ export function CompactIconSelect({
 
   function renderOption(
     option: IconSelectOption,
-    inModal = false,
+    inPicker = false,
   ) {
     const selected = option.value === (
-      inModal ? pendingValue : value
+      inPicker ? pendingValue : value
     );
     const background = !colorSelectedOnly || selected
       ? (option.backgroundColor !== undefined
@@ -177,7 +168,7 @@ export function CompactIconSelect({
         onPress={() => {
           Keyboard.dismiss();
           
-          if (inModal) {
+          if (inPicker) {
             setPendingValue(option.value);
           } else {
             onChange(option.value);
@@ -261,7 +252,7 @@ export function CompactIconSelect({
         <View style={styles.cell}>
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel={translations.showAllOptions}
+            accessibilityLabel={translations.common.showAllOptions}
             accessibilityState={{ disabled }}
             disabled={disabled}
             onPress={openOptions}
@@ -297,19 +288,16 @@ export function CompactIconSelect({
                   { color: palette.text },
                 ]}
               >
-                {translations.showAllOptions}
+                {translations.common.showAllOptions}
               </Text>
             )}
           </Pressable>
         </View>
       </View>
 
-      <Modal
+      <FormScreen
         visible={expanded}
-        animationType="slide"
-        presentationStyle="fullScreen"
-        backdropColor={palette.background}
-        onRequestClose={() => {
+        onBack={() => {
           if (creating) {
             setCreating(false);
           } else {
@@ -365,7 +353,7 @@ export function CompactIconSelect({
                         <View style={styles.createRow}>
                           <Pressable
                             accessibilityRole="button"
-                            accessibilityLabel={translations.newCategory}
+                            accessibilityLabel={translations.categories.newCategory}
                             onPress={() => setCreating(true)}
                             style={({ pressed }) => [
                               styles.createButton,
@@ -393,7 +381,7 @@ export function CompactIconSelect({
 
                 <View style={styles.footer}>
                   <AppButton
-                    title={translations.select}
+                    title={translations.common.select}
                     keepTitleCentered
                     rightIcon="check"
                     nativeGlass
@@ -408,7 +396,7 @@ export function CompactIconSelect({
                   />
 
                   <AppButton
-                    title={translations.cancel}
+                    title={translations.common.cancel}
                     keepTitleCentered
                     rightIcon="cancel"
                     nativeGlass
@@ -420,7 +408,7 @@ export function CompactIconSelect({
             )}
           </SafeAreaProvider>
         )}
-      </Modal>
+      </FormScreen>
     </>
   );
 }

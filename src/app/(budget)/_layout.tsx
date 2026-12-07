@@ -1,0 +1,156 @@
+import { useRouter } from 'expo-router';
+import { Drawer, DrawerContent, useDrawerStatus, type DrawerContentComponentProps } from 'expo-router/drawer';
+import { useEffect } from 'react';
+import { StyleSheet, Text, View, useColorScheme } from 'react-native';
+
+import { useGroupDirectory } from '@/components/groups/group-directory';
+import { ActionIcon } from '@/components/icons/action-icon';
+import { DrawerIcon } from '@/components/icons/drawer-icon';
+import { useLanguage } from '@/hooks/use-language';
+
+function BudgetDrawerContent(props: DrawerContentComponentProps) {
+  const drawerStatus = useDrawerStatus();
+  const { refresh } = useGroupDirectory();
+  useEffect(() => {
+    if (drawerStatus === 'open') void refresh();
+  }, [drawerStatus, refresh]);
+  return <DrawerContent {...props} />;
+}
+
+export default function BudgetDrawerLayout() {
+  const router = useRouter();
+  const colorScheme = useColorScheme();
+  const { translations } = useLanguage();
+  const { invitations } = useGroupDirectory();
+
+  return (
+    <Drawer
+      drawerContent={(props) => <BudgetDrawerContent {...props} />}
+      screenOptions={{
+        drawerLabelStyle: { fontSize: 18, fontWeight: '500' },
+        drawerItemStyle: { minHeight: 56, borderRadius: 14, marginHorizontal: 12, marginVertical: 4 },
+        drawerActiveTintColor: colorScheme === 'dark' ? '#A9BAFF' : '#365CB8',
+        drawerInactiveTintColor: colorScheme === 'dark' ? '#DFE6F8' : '#273142',
+        drawerActiveBackgroundColor: colorScheme === 'dark' ? '#26334C' : '#E7EDFC',
+      }}
+    >
+      <Drawer.Screen
+        name="index"
+        options={{
+          drawerLabel: translations.navigation.home,
+          drawerIcon: ({ color }) => <DrawerIcon name="home" color={color} />,
+          title: translations.navigation.home,
+          headerShown: false,
+          lazy: false,
+        }}
+      />
+
+      <Drawer.Screen
+        name="accounts"
+        options={{
+          drawerLabel: translations.navigation.accounts,
+          drawerIcon: ({ color }) => <DrawerIcon name="accounts" color={color} />,
+          title: translations.navigation.accounts,
+          headerShown: false,
+          lazy: false,
+        }}
+      />
+
+      <Drawer.Screen
+        name="categories"
+        options={{
+          drawerLabel: translations.navigation.categories,
+          drawerIcon: ({ color }) => <DrawerIcon name="categories" color={color} />,
+          title: translations.navigation.categories,
+          headerShown: false,
+          lazy: false,
+        }}
+      />
+
+      <Drawer.Screen
+        name="exchange-rates"
+        options={{
+          drawerLabel: translations.navigation.exchangeRates,
+          drawerIcon: ({ color }) => <DrawerIcon name="exchange" color={color} />,
+          title: translations.navigation.exchangeRates,
+          headerShown: false,
+          lazy: false,
+        }}
+      />
+
+      <Drawer.Screen
+        name="analytics"
+        listeners={({ navigation }) => ({
+          drawerItemPress: (event) => {
+            event.preventDefault();
+            router.navigate({ pathname: '/analytics/overview', params: { fromGroup: '' } });
+            navigation.closeDrawer();
+          },
+        })}
+        options={{
+          drawerLabel: translations.navigation.analytics,
+          drawerIcon: ({ color }) => <DrawerIcon name="analytics" color={color} />,
+          title: translations.navigation.analytics,
+          headerShown: false,
+        }}
+      />
+
+      <Drawer.Screen
+        name="groups"
+        options={{
+          popToTopOnBlur: true,
+          drawerLabel: ({ color }) => (
+            <View style={{ flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+              <Text style={{ color, fontSize: 18, fontWeight: '500' }}>{translations.groups.title}</Text>
+              {invitations.length > 0 && (
+                <View style={styles.invitationStatus}>
+                  <View style={[styles.invitationBadge, {
+                    backgroundColor: colorScheme === 'dark' ? '#38485E' : '#EDF2FA',
+                    borderColor: colorScheme === 'dark' ? '#61708A' : '#CFD9E7',
+                  }]}>
+                    <Text style={[styles.invitationCount, { color: colorScheme === 'dark' ? '#F4F7FF' : '#273142' }]}>
+                      {invitations.length}
+                    </Text>
+                  </View>
+                  <ActionIcon name="envelope" color={typeof color === "string" ? color : "#61708A"} size={16} />
+                </View>
+              )}
+            </View>
+          ),
+          drawerIcon: ({ color }) => <DrawerIcon name="groups" color={color} />,
+          title: translations.groups.title,
+          headerShown: false,
+        }}
+      />
+
+      <Drawer.Screen
+        name="settings"
+        options={{
+          drawerLabel: translations.navigation.settings,
+          drawerIcon: ({ color }) => <DrawerIcon name="settings" color={color} />,
+          title: translations.navigation.settings,
+          headerShown: false,
+          lazy: false,
+        }}
+      />
+    </Drawer>
+  );
+}
+
+const styles = StyleSheet.create({
+  invitationStatus: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  invitationBadge: {
+    minWidth: 24,
+    minHeight: 24,
+    paddingHorizontal: 5,
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1,
+  },
+  invitationCount: {
+    fontSize: 13,
+    fontWeight: '700',
+    fontVariant: ['tabular-nums'],
+  },
+});

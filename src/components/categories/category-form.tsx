@@ -1,3 +1,4 @@
+import { useThemeColors } from '@/hooks/use-theme-colors';
 import { FormHeader } from '@/components/form-header';
 import { useSQLiteContext } from 'expo-sqlite';
 import { useEffect, useRef, useState, type ComponentRef } from 'react';
@@ -9,7 +10,6 @@ import {
   StyleSheet,
   Text,
   TextInput,
-  useColorScheme,
   View
 } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -78,28 +78,28 @@ export function CategoryForm({
     : ['EXPENSE', 'INCOME'];
   const defaultGroups = groupTypes.map((groupType) => ({
     id: groupType,
-    title: groupType === 'INCOME' ? translations.income : translations.expenses,
+    title: groupType === 'INCOME' ? translations.entries.income : translations.entries.expenses,
     options: DEFAULT_CATEGORIES
       .filter((definition) => definition.type === groupType)
       .sort((first, second) => first.sortOrder - second.sortOrder)
       .map(({ iconKey: key }) => ({
         value: key,
-        label: translations.categoryIcons[key],
+        label: translations.icons.categoryIcons[key],
       })),
   }));
   const extraIconPages = CATEGORY_ICON_SECTIONS.map((section) => ({
     id: section.id,
-    title: section.title[language],
+    title: translations.icons.sections[section.id],
     options: section.icons.map((icon) => ({
       value: icon.key,
-      label: icon.label[language],
+      label: translations.icons.extraLabels[icon.key],
     })),
   }));
   const iconPages: IconSelectPage[] = [
     ...extraIconPages,
     {
       id: 'defaults',
-      title: translations.defaultCategoryIcons,
+      title: translations.icons.defaultCategoryIcons,
       groups: defaultGroups,
     },
   ];
@@ -134,23 +134,14 @@ export function CategoryForm({
       .catch((error) => console.warn('Failed to check category usage', error));
     return () => { active = false; };
   }, [database, category]);
+  const colors = useThemeColors();
 
-  const dark = useColorScheme() === 'dark';
-
-  const palette = dark
-    ? {
-        card: '#1C2432',
-        text: '#F0F3FA',
-        muted: '#A8B3C5',
-        border: '#333F52',
-        error: '#FF8A80',
-      }
-    : {
-        card: '#FFFFFF',
-        text: '#192238',
-        muted: '#6C7890',
-        border: '#E0E5EE',
-        error: '#C62828',
+  const palette = {
+        card: colors.surface,
+        text: colors.textPrimary,
+        muted: colors.textSecondary,
+        border: colors.border,
+        error: colors.danger,
       };
 
   async function saveCategory() {
@@ -161,7 +152,7 @@ export function CategoryForm({
     if (name.trim().length === 0) {
       showFieldError(
         'name',
-        translations.categoryNameRequired,
+        translations.categories.categoryNameRequired,
         nameRef,
       );
       return;
@@ -178,11 +169,11 @@ export function CategoryForm({
           Alert.alert(
             '',
             category.defaultKey === null
-              ? translations.categoryRenameWarning
-              : translations.categoryRenameLocalizedWarning,
+              ? translations.categories.categoryRenameWarning
+              : translations.categories.categoryRenameLocalizedWarning,
             [
-              { text: translations.cancel, style: 'cancel', onPress: () => resolve(false) },
-              { text: translations.categoryRenameConfirm, onPress: () => resolve(true) },
+              { text: translations.common.cancel, style: 'cancel', onPress: () => resolve(false) },
+              { text: translations.common.confirmAction, onPress: () => resolve(true) },
             ],
             { cancelable: false },
           );
@@ -207,7 +198,7 @@ export function CategoryForm({
     } catch (error) {
       console.warn('Failed to save category', error);
 
-      showFormError(translations.saveCategoryError);
+      showFormError(translations.categories.saveCategoryError);
       return;
     } finally {
       savingRef.current = false;
@@ -230,9 +221,9 @@ export function CategoryForm({
       console.warn('Failed to delete category', error);
       if (error instanceof CategoryInUseError) {
         setCanDelete(false);
-        showFormError(translations.categoryInUse);
+        showFormError(translations.categories.categoryInUse);
       } else {
-        showFormError(translations.deleteCategoryError);
+        showFormError(translations.categories.deleteCategoryError);
       }
       return;
     } finally {
@@ -248,10 +239,10 @@ export function CategoryForm({
     if (canDelete !== true || savingRef.current) {
       return;
     }
-    Alert.alert('', translations.categoryDeleteConfirmation, [
-      { text: translations.cancel, style: 'cancel' },
+    Alert.alert(translations.categories.categoryDeleteConfirmation, undefined, [
+      { text: translations.common.cancel, style: 'cancel' },
       {
-        text: translations.deleteCategory,
+        text: translations.common.confirmAction,
         style: 'destructive',
         onPress: () => void removeCategory(),
       },
@@ -261,7 +252,7 @@ export function CategoryForm({
   return (
     <ScreenBackground>
       <SafeAreaView edges={['left', 'right', 'bottom']} style={styles.screen}>
-        <FormHeader title={category ? translations.editCategory : translations.newCategory} onBack={onCancel} disabled={saving} />
+        <FormHeader title={category ? translations.categories.editCategory : translations.categories.newCategory} onBack={onCancel} disabled={saving} />
         <KeyboardAvoidingView
           style={styles.screen}
           behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
@@ -280,8 +271,8 @@ export function CategoryForm({
               ]}
             >
               {type === 'EXPENSE'
-                ? translations.expenses
-                : translations.income}
+                ? translations.entries.expenses
+                : translations.entries.income}
             </Text>
 
             <Text
@@ -290,12 +281,12 @@ export function CategoryForm({
                 { color: palette.text },
               ]}
             >
-              {translations.categoryName}
+              {translations.categories.categoryName}
             </Text>
 
             <TextInput
               ref={nameRef}
-              accessibilityLabel={translations.categoryName}
+              accessibilityLabel={translations.categories.categoryName}
               value={name}
               onChangeText={(text) => {
                 setName(text);
@@ -322,8 +313,8 @@ export function CategoryForm({
             {category && (
               <Text style={[styles.hint, { color: palette.muted }]}>
                 {category.defaultKey === null
-                  ? translations.categoryCustomNameHint
-                  : translations.categoryLocalNameHint}
+                  ? translations.categories.categoryCustomNameHint
+                  : translations.categories.categoryLocalNameHint}
               </Text>
             )}
 
@@ -333,11 +324,11 @@ export function CategoryForm({
                 { color: palette.text },
               ]}
             >
-              {translations.categoryIcon}
+              {translations.icons.categoryIcon}
             </Text>
 
             <CompactIconSelect
-              title={translations.categoryIcon}
+              title={translations.icons.categoryIcon}
               options={iconOptions}
               pages={iconPages}
               value={iconKey}
@@ -365,7 +356,8 @@ export function CategoryForm({
         </KeyboardAvoidingView>
           <View style={[styles.actions, { marginBottom: -Math.min(24, bottomInset) }]}>
             <AppButton
-              title={pendingAction === 'save' ? translations.saving : translations.save}
+              title={pendingAction === 'save' ? translations.common.saving : translations.common.save}
+              variant="primary"
               rightIcon="check"
               loading={pendingAction === 'save'}
               disabled={saving}
@@ -376,7 +368,7 @@ export function CategoryForm({
             {category && (
               <>
                 <AppButton
-                  title={translations.deleteCategory}
+                  title={translations.categories.deleteCategory}
                   rightIcon="delete"
                   loading={pendingAction === 'delete'}
                   nativeGlass
@@ -386,14 +378,14 @@ export function CategoryForm({
                 />
                 {canDelete === false && (
                   <Text style={[styles.hint, { color: palette.muted }]}>
-                    {translations.categoryInUse}
+                    {translations.categories.categoryInUse}
                   </Text>
                 )}
               </>
             )}
 
             <AppButton
-              title={translations.cancel}
+              title={translations.common.cancel}
               rightIcon="cancel"
               nativeGlass
               disabled={saving}

@@ -13,7 +13,7 @@ import type { SQLiteDatabase } from 'expo-sqlite';
 
 import { queueExistingLocalData } from './queue-existing-local-data';
 
-const DATABASE_VERSION = 29;
+const DATABASE_VERSION = 30;
 
 // The original account palette is needed for both color migrations.
 const LEGACY_ACCOUNT_ICON_COLOR_ROWS = [
@@ -343,7 +343,7 @@ export async function initializeDatabase(
               sync_id, name, type, icon_key, default_key, sort_order
             ) VALUES (?, ?, ?, ?, ?, ?)`,
             randomUUID(),
-            en.defaultCategories[definition.key],
+            en.categories.defaultCategories[definition.key],
             definition.type,
             definition.iconKey,
             definition.key,
@@ -479,7 +479,7 @@ export async function initializeDatabase(
             ) VALUES (?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(type, default_key) WHERE default_key IS NOT NULL DO NOTHING`,
             randomUUID(),
-            en.defaultCategories[definition.key],
+            en.categories.defaultCategories[definition.key],
             definition.type,
             definition.iconKey,
             definition.key,
@@ -621,6 +621,15 @@ export async function initializeDatabase(
     }
 
     if (currentVersion < 29) await database.execAsync(budgetPreferencesSchema);
+
+    if (currentVersion < 30) {
+      await database.execAsync(`
+        CREATE TABLE group_snapshot_cache (
+          id INTEGER PRIMARY KEY CHECK (id = 1),
+          payload TEXT NOT NULL CHECK (json_valid(payload))
+        );
+      `);
+    }
 
     await database.execAsync(
       `PRAGMA user_version = ${DATABASE_VERSION}`,

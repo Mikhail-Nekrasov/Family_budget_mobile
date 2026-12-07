@@ -1,3 +1,4 @@
+import { useThemeColors } from '@/hooks/use-theme-colors';
 import ExpoDateTimePicker from '@expo/ui/community/datetime-picker';
 import { useState } from 'react';
 import {
@@ -34,6 +35,7 @@ export function AppCalendar({
 }: Props) {
   const { translations, locale } = useLanguage();
   const dark = useColorScheme() === 'dark';
+  const colors = useThemeColors();
 
   const [revision, setRevision] = useState(0);
 
@@ -74,7 +76,7 @@ export function AppCalendar({
     if (!isEntryDateAllowed(next)) {
       showFieldError(
         'date',
-        translations.entryDateInvalid(MIN_PERIOD_YEAR),
+        translations.entries.entryDateInvalid(MIN_PERIOD_YEAR),
       );
 
       // Restore the last accepted date if the native picker accepts an invalid one
@@ -92,9 +94,7 @@ export function AppCalendar({
         style={[
           styles.panel,
           {
-            backgroundColor: dark
-              ? '#1C2432'
-              : '#FFFFFF',
+            backgroundColor: colors.surface,
           },
         ]}
       >
@@ -113,7 +113,7 @@ export function AppCalendar({
           timeZoneName={utc ? 'UTC' : undefined}
           locale={locale.replace(/-/g, '_')}
           themeVariant={dark ? 'dark' : 'light'}
-          accentColor={dark ? '#A0B8FF' : '#365BBC'}
+          accentColor={colors.accent}
           disabled={disabled}
           onValueChange={(_, selectedDate) =>
             selectDate(selectedDate)
@@ -124,7 +124,7 @@ export function AppCalendar({
       <FieldError message={errors.date} />
 
       <AppButton
-        title={translations.today}
+        title={translations.periods.today}
         keepTitleCentered
         rightIcon="calendar"
         nativeGlass

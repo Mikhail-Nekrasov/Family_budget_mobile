@@ -1,3 +1,4 @@
+import { useThemeColors } from '@/hooks/use-theme-colors';
 import * as Haptics from 'expo-haptics';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -8,7 +9,6 @@ import {
   StyleSheet,
   Text,
   View,
-  useColorScheme,
 } from 'react-native';
 
 const ROW_HEIGHT = 44;
@@ -37,7 +37,7 @@ export function PeriodWheel({
   cyclic: requestedCyclic = false,
 }: PeriodWheelProps) {
   const cyclic = requestedCyclic && options.length > 1;
-  const dark = useColorScheme() === 'dark';
+  const colors = useThemeColors();
   const list = useRef<FlatList<number>>(null);
   const count = options.length * (cyclic ? CYCLES : 1);
   const middle = cyclic ? MIDDLE_CYCLE * options.length : 0;
@@ -56,9 +56,9 @@ export function PeriodWheel({
     () => Array.from({ length: count }, (_, index) => index),
     [count],
   );
-  const text = dark ? '#F0F3FA' : '#192238';
-  const muted = dark ? '#A8B3C5' : '#6C7890';
-  const accent = dark ? '#A0B8FF' : '#365BBC';
+  const text = colors.textPrimary;
+  const muted = colors.textSecondary;
+  const accent = colors.accent;
 
   useEffect(() => {
     if (interacting.current || value === publishedValue.current || options.length === 0) {
@@ -151,8 +151,8 @@ export function PeriodWheel({
           style={[
             styles.selection,
             {
-              backgroundColor: dark ? 'rgba(160, 184, 255, 0.12)' : 'rgba(54, 91, 188, 0.08)',
-              borderColor: dark ? '#333F52' : '#E0E5EE',
+              backgroundColor: colors.selectedBackground,
+              borderColor: colors.border,
             },
           ]}
         />

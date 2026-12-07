@@ -1,5 +1,8 @@
 export type TransferHistoryItem = {
   syncId: string;
+  authorId?: number | null;
+  authorName?: string | null;
+  disclosedDirection?: 'OUTGOING' | 'INCOMING';
   fromAccountSyncId: string;
   toAccountSyncId: string;
   fromName: string;
