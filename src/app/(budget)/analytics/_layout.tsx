@@ -1,8 +1,6 @@
 import { useThemeColors } from '@/hooks/use-theme-colors';
 import { Stack } from 'expo-router';
-import { } from 'react-native';
 
-import { MenuButton } from '@/components/menu-button';
 import { useLanguage } from '@/hooks/use-language';
 
 export const unstable_settings = {
@@ -26,14 +24,7 @@ export default function AnalyticsLayout() {
         name="overview"
         options={{
           title: translations.navigation.analytics,
-          headerLeft: () => <MenuButton />,
-          unstable_headerLeftItems: () => [
-            {
-              type: 'custom',
-              element: <MenuButton />,
-              hidesSharedBackground: true,
-            },
-          ],
+          headerShown: false,
         }}
       />
       <Stack.Screen name="entries" options={{ headerBackButtonDisplayMode: 'minimal' }} />

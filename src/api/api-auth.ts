@@ -1,4 +1,6 @@
-import { CryptoDigestAlgorithm, digestStringAsync } from 'expo-crypto';
+import { deleteDatabaseAsync } from 'expo-sqlite';
+import { modelName } from 'expo-device';
+import { CryptoDigestAlgorithm, digestStringAsync, randomUUID } from 'expo-crypto';
 import * as SecureStore from 'expo-secure-store';
 
 import { apiRequest } from '@/api/api-client';
@@ -12,9 +14,28 @@ const key = `budget-profile.v1.${scope}`;
 const legacyKey = `mobile-refresh.${scope}`;
 const options = { keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY };
 
+const installationKey = `budget-installation.v1.${scope}`;
+let pendingInstallation: Promise<string> | undefined;
+
+async function readOrCreateInstallation(): Promise<string> {
+  const saved = await SecureStore.getItemAsync(installationKey, options);
+  if (saved && /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(saved)) return saved;
+  const id = randomUUID();
+  await SecureStore.setItemAsync(installationKey, id, options);
+  return id;
+}
+
+function installationId(): Promise<string> {
+  pendingInstallation ??= readOrCreateInstallation().catch(error => {
+    pendingInstallation = undefined;
+    throw error;
+  });
+  return pendingInstallation;
+}
+
 export type AuthUser = { userId: string; username: string };
 export type LocalProfile = { user: AuthUser; token: string | null };
-type Vault = { active: LocalProfile | null; pending: string[] };
+type Vault = { erase?: string; active: LocalProfile | null; pending: string[] };
 
 function parseUser(data: unknown): AuthUser {
   if (typeof data !== 'object' || data === null ||
@@ -51,11 +72,39 @@ async function csrfHeaders(): Promise<Record<string, string>> {
   return { [data.headerName]: data.token };
 }
 
-export async function registerUser(input: {
+export async function requestRegistrationCode(email: string): Promise<string> {
+  requireSecureApi();
+  const data = await apiRequest('/api/auth/email/register/code', {
+    method: 'POST',
+    headers: await csrfHeaders(),
+    body: JSON.stringify({ email }),
+  });
+  if (typeof data !== 'object' || data === null || !('challengeId' in data) ||
+      typeof data.challengeId !== 'string' ||
+      !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(data.challengeId)) {
+    throw new Error('Invalid registration challenge response');
+  }
+  return data.challengeId;
+}
+
+export async function verifyRegistrationCode(input: {
+  email: string; challengeId: string; code: string;
+}): Promise<string> {
+  requireSecureApi();
+  const data = await apiRequest('/api/auth/email/register/verify', {
+    method: 'POST', headers: await csrfHeaders(), body: JSON.stringify(input),
+  });
+  if (typeof data !== 'object' || data === null || !('verificationToken' in data) ||
+      typeof data.verificationToken !== 'string') throw new Error('Invalid email verification response');
+  return data.verificationToken;
+}
+
+export async function confirmRegistration(input: {
+  email: string; verificationToken: string;
   username: string; password: string; passwordConfirm: string;
 }): Promise<void> {
   requireSecureApi();
-  await apiRequest('/api/auth/register', {
+  await apiRequest('/api/auth/email/register/complete', {
     method: 'POST',
     headers: await csrfHeaders(),
     body: JSON.stringify(input),
@@ -132,16 +181,35 @@ function clearMatchingProfileToken(profile: LocalProfile) {
   });
 }
 
-export async function logIn(username: string, password: string): Promise<AuthUser> {
+export async function logIn(identifier: string, password: string, byEmail = false): Promise<AuthUser> {
   requireSecureApi();
-  await apiRequest('/api/auth/login', {
+  await apiRequest(byEmail ? '/api/auth/email/login' : '/api/auth/login', {
     method: 'POST',
     headers: {
       ...await csrfHeaders(),
-      'Content-Type': 'application/x-www-form-urlencoded',
+      'Content-Type': byEmail ? 'application/json' : 'application/x-www-form-urlencoded',
     },
-    body: new URLSearchParams({ username, password }).toString(),
+    body: byEmail ? JSON.stringify({ email: identifier, password })
+      : new URLSearchParams({ username: identifier, password }).toString(),
   });
+  return saveLogin();
+}
+
+export async function appleLogin(details?: { username?: string; password?: string }) {
+  requireSecureApi();
+  const headers = await csrfHeaders();
+  const body = details ?? await (await import('./apple')).appleCredential(headers);
+  if (!body) return null;
+  const result = await apiRequest('/api/auth/apple/' + (details ? 'complete' : 'sign-in'), {
+    method: 'POST', headers, body: JSON.stringify(body),
+  });
+  if (!result || typeof result !== 'object' || !('step' in result)) throw new Error('Invalid Apple response');
+  if (result.step === 'register' || result.step === 'link') return result.step;
+  if (result.step !== 'signedIn') throw new Error('Unexpected Apple step');
+  return saveLogin();
+}
+
+async function saveLogin() {
   const user = await currentUser();
   const vault = await readVault();
   if (vault.active && user.userId !== vault.active.user.userId) {
@@ -150,7 +218,11 @@ export async function logIn(username: string, password: string): Promise<AuthUse
 
   const data = await apiRequest('/api/auth/mobile/token', {
     method: 'POST',
-    headers: await csrfHeaders(),
+    headers: {
+      ...await csrfHeaders(),
+      'X-Installation-Id': await installationId(),
+      'X-Device-Name': (modelName || 'Mobile').replace(/[^ -~]/g, '').slice(0, 100),
+    },
   });
   if (typeof data !== 'object' || data === null ||
       !('refreshToken' in data) || typeof data.refreshToken !== 'string') {
@@ -200,4 +272,34 @@ export async function closeServerSession(): Promise<void> {
 export async function profileDatabaseName(userId: string): Promise<string> {
   const hostKey = await digestStringAsync(CryptoDigestAlgorithm.SHA256, API_BASE_URL);
   return `family-budget-${hostKey}-user-${userId}.db`;
+}
+
+export async function recover(step: 'code' | 'verify' | 'finish', body: Record<string, string>) {
+  requireSecureApi();
+  const data = await apiRequest('/api/auth/recovery/' + step, {
+    method: 'POST', headers: await csrfHeaders(), body: JSON.stringify(body),
+  });
+  if (step === 'finish') return true;
+  if (typeof data !== 'string') throw new Error('Invalid challenge');
+  return data;
+}
+
+export async function scheduleErasure(name: string) {
+  await updateVault(vault => ({ ...vault, active: null, erase: name }));
+}
+
+// Persist before unlinking, including when SQLiteProvider is still closing.
+export async function finishErasure() {
+  const name = (await readVault()).erase;
+  if (!name) return;
+  for (const delay of [100, 300, 800]) {
+    await new Promise(resolve => setTimeout(resolve, delay));
+    try {
+      await deleteDatabaseAsync(name);
+      await updateVault(vault => ({ ...vault, erase: undefined }));
+      return;
+    } catch (e) {
+      if (delay === 800) throw e;
+    }
+  }
 }

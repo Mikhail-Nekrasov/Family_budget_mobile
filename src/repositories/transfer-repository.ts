@@ -8,6 +8,7 @@ import { runBudgetMutation } from '@/database/budget-mutation';
 import { enqueueSyncCommand, queueSyncDelete, queueSyncUpdate } from './sync-outbox-repository';
 
 type TransferInput = {
+  timedSync?: boolean;
   fromAccountSyncId: string;
   toAccountSyncId: string;
   amountMinor: number;
@@ -173,7 +174,7 @@ export async function createTransfer(database: SQLiteDatabase, input: TransferIn
     const row = await readTransferSyncRow(transaction, syncId);
     await enqueueSyncCommand(transaction, {
       entityType: 'TRANSFER', entitySyncId: syncId, operation: 'CREATE',
-      payload: { ...transferSyncPayload(row), creationEventTime: new Date().toISOString() }, expectedServerVersion: null,
+      payload: { ...transferSyncPayload(row), creationEventTime: new Date().toISOString(), ...(input.timedSync ? { queueEventTime: true } : {}) }, expectedServerVersion: null,
     });
   });
 }
@@ -207,6 +208,7 @@ export async function updateTransfer(
       serverId: row.serverId, serverVersion: row.serverVersion,
     }, {
       ...transferSyncPayload(row),
+      ...(input.timedSync ? { queueEventTime: true } : {}),
       conflictBase: {
         version: previous.serverVersion,
         from_account_sync_id: previous.fromAccountSyncId, to_account_sync_id: previous.toAccountSyncId,
@@ -218,7 +220,7 @@ export async function updateTransfer(
   });
 }
 
-export async function deleteTransfer(database: SQLiteDatabase, syncId: string): Promise<void> {
+export async function deleteTransfer(database: SQLiteDatabase, syncId: string, timedSync = false): Promise<void> {
   await runBudgetMutation(database, async (transaction) => {
     const previous = await readStoredTransfer(transaction, syncId);
     const row = await readTransferSyncRow(transaction, syncId);
@@ -228,7 +230,7 @@ export async function deleteTransfer(database: SQLiteDatabase, syncId: string): 
     await queueSyncDelete(transaction, {
       entityType: 'TRANSFER', entitySyncId: syncId,
       serverId: row.serverId, serverVersion: row.serverVersion,
-    }, { fromAccountSyncId: row.fromAccountSyncId, toAccountSyncId: row.toAccountSyncId });
+    }, { fromAccountSyncId: row.fromAccountSyncId, toAccountSyncId: row.toAccountSyncId, ...(timedSync ? { queueEventTime: true } : {}) });
   });
 }
 
@@ -260,10 +262,11 @@ export async function getTransferHistory(
     parameters.push(...accountSyncIds, ...accountSyncIds);
   }
 
-  return database.getAllAsync<TransferHistoryItem>(
+  const personal = await database.getAllAsync<TransferHistoryItem>(
     `
       SELECT
         transfer.sync_id AS syncId,
+        transfer.server_version AS serverVersion,
         transfer.from_account_sync_id AS fromAccountSyncId,
         transfer.to_account_sync_id AS toAccountSyncId,
         source.name AS fromName,
@@ -288,4 +291,42 @@ export async function getTransferHistory(
     `,
     ...parameters,
   );
+  const external = await database.getAllAsync<{
+    syncId: string; accountId: string; delta: number; dateTime: string; description: string | null;
+    name: string; currency: string; iconKey: string; iconColor: string | null; archivedAt: string | null; participant: string | null;
+  }>(`
+    SELECT x.sync_id AS syncId, x.account_sync_id AS accountId, x.delta_minor AS delta,
+      x.date_time AS dateTime, x.description, x.participant_json AS participant, a.name, a.currency_code AS currency,
+      a.icon_key AS iconKey, a.icon_color AS iconColor, a.archived_at AS archivedAt
+    FROM external_transfers x JOIN accounts a ON a.sync_id = x.account_sync_id
+  `);
+  for (const item of external) {
+    if ((from && item.dateTime < from.toISOString()) || (to && item.dateTime >= to.toISOString())) continue;
+    if (item.participant) {
+      const details = JSON.parse(item.participant) as Omit<TransferHistoryItem, 'syncId' | 'dateTime' | 'description'>;
+      if (accountSyncIds.length && !accountSyncIds.includes(details.fromAccountSyncId)
+          && !accountSyncIds.includes(details.toAccountSyncId)) continue;
+      const localDecoration = { icon: item.iconKey, color: item.iconColor, archived: item.archivedAt };
+      personal.push({ ...details, syncId: item.syncId, dateTime: item.dateTime, description: item.description,
+        ...(item.delta < 0
+          ? { fromIconKey: localDecoration.icon, fromIconColor: localDecoration.color, fromArchivedAt: localDecoration.archived }
+          : { toIconKey: localDecoration.icon, toIconColor: localDecoration.color, toArchivedAt: localDecoration.archived }),
+      });
+      continue;
+    }
+    if (accountSyncIds.length && !accountSyncIds.includes(item.accountId)) continue;
+    const outgoing = item.delta < 0;
+    personal.push({
+      syncId: item.syncId, dateTime: item.dateTime, description: item.description,
+      disclosedDirection: outgoing ? 'OUTGOING' : 'INCOMING',
+      fromAccountSyncId: outgoing ? item.accountId : '', fromName: outgoing ? item.name : '',
+      fromIconKey: outgoing ? item.iconKey : 'lockedAccount', fromIconColor: outgoing ? item.iconColor : null, fromArchivedAt: outgoing ? item.archivedAt : null,
+      toAccountSyncId: outgoing ? '' : item.accountId, toName: outgoing ? '' : item.name,
+      toIconKey: outgoing ? 'lockedAccount' : item.iconKey, toIconColor: outgoing ? null : item.iconColor, toArchivedAt: outgoing ? null : item.archivedAt,
+      sourceCurrencyCode: item.currency, targetCurrencyCode: item.currency,
+      amountMinor: outgoing ? -item.delta : 0, targetAmountMinor: outgoing ? 0 : item.delta,
+    });
+  }
+  return personal.sort((a, b) => b.dateTime.localeCompare(a.dateTime));
+
 }

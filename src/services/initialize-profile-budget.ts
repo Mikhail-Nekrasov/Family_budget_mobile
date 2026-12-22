@@ -19,7 +19,34 @@ type Category = Identity & { name: string; type: EntryType; template?: CategoryT
 type Entry = Identity & {
   title: string; type: EntryType; amount: number; date: string;
   description: string | null; accountId: string; categoryId: string;
+  authorId: number | null; authorName: string | null;
 };
+type TransferParticipant = Omit<import('@/models/transfer').TransferHistoryItem, 'syncId' | 'dateTime' | 'description'>;
+type ExternalTransfer = { syncId: string; accountId: string; delta: number; date: string; description: string | null;
+  participant?: TransferParticipant };
+function transferParticipant(value: unknown, version: number, ownId: string, outgoing: boolean): TransferParticipant | undefined {
+  if (value == null) return undefined;
+  const details = object(value);
+  const source = object(details.source);
+  const target = object(details.target);
+  const fromAccountSyncId = uuid(source.syncId);
+  const toAccountSyncId = uuid(target.syncId);
+  if ((outgoing ? fromAccountSyncId : toAccountSyncId) !== ownId || typeof details.canEdit !== 'boolean') return invalid();
+  const name = (side: JsonObject) => side.owner == null ? requiredText(side.name)
+    : `${requiredText(side.name)} (${requiredText(side.owner)})`;
+  const sourceCurrencyCode = currencyCode(source.currency);
+  const targetCurrencyCode = currencyCode(target.currency);
+  return {
+    groupScope: { groupId: integer(details.groupId, 1), version },
+    participant: { canEdit: details.canEdit && outgoing, sourceId: integer(source.id, 1), targetId: integer(target.id, 1) },
+    fromAccountSyncId, toAccountSyncId, sourceCurrencyCode, targetCurrencyCode,
+    fromName: name(source), toName: name(target),
+    fromIconKey: requiredText(source.icon), toIconKey: requiredText(target.icon),
+    fromIconColor: nullableText(source.color), toIconColor: nullableText(target.color),
+    fromArchivedAt: null, toArchivedAt: null,
+    amountMinor: positiveAmount(source.amount, sourceCurrencyCode), targetAmountMinor: positiveAmount(target.amount, targetCurrencyCode),
+  };
+}
 type Transfer = Identity & {
   from: AccountReference; to: AccountReference; amount: number; credit: number;
   date: string; description: string | null;
@@ -142,6 +169,7 @@ function parseBudget(
   const categories = new Map<string, Category>();
   const entries: Entry[] = [];
   const transfers: Transfer[] = [];
+  const externalTransfers: ExternalTransfer[] = [];
   const finance: { entityType: string; identity: Identity; data: JsonObject }[] = [];
 
   for (const item of items) {
@@ -198,9 +226,25 @@ function parseBudget(
         ...identity, title: requiredText(data.title), type, amount,
         date: localDateTime(data.dateTime).local, description,
         accountId: account.syncId, categoryId: category.syncId,
+        authorId: typeof data.createdByUserId === 'number' ? data.createdByUserId : null,
+        authorName: nullableText(data.createdByUsername ?? null),
       });
     } else {
-      if (data.fromAccountOwned !== true || data.toAccountOwned !== true) throw new UnsupportedSharedBudgetError('Transfer has a non-owned account in the personal feed');
+      if (data.fromAccountOwned !== true || data.toAccountOwned !== true) {
+        if (data.crossBudget !== true || data.readOnly !== true || data.fromAccountOwned === data.toAccountOwned
+            || (data.fromAccountOwned !== true && data.toAccountOwned !== true)) {
+          throw new UnsupportedSharedBudgetError('Transfer has a non-owned account in the personal feed');
+        }
+        const outgoing = data.fromAccountOwned === true;
+        const account = accountReference(uuid(outgoing ? data.fromAccountSyncId : data.toAccountSyncId));
+        const amount = positiveAmount(outgoing ? data.amount : data.targetAmount, account.currency);
+        const delta = outgoing ? -amount : amount;
+        account.activity += BigInt(delta);
+        externalTransfers.push({ syncId: identity.syncId, accountId: account.syncId, delta,
+          date: transferDate(data.dateTime), description,
+          participant: transferParticipant(data.participant, identity.version, account.syncId, outgoing) });
+        continue;
+      }
       const from = accountReference(uuid(data.fromAccountSyncId));
       const to = accountReference(uuid(data.toAccountSyncId));
       if (from === to || data.sourceCurrencyCode !== from.currency || data.targetCurrencyCode !== to.currency) return invalid();
@@ -212,7 +256,7 @@ function parseBudget(
       transfers.push({ ...identity, from, to, amount, credit, date: transferDate(data.dateTime), description });
     }
   }
-  return { accounts, categories, entries, transfers };
+  return { accounts, categories, entries, transfers, externalTransfers };
 }
 
 export class UnsupportedSharedBudgetError extends Error {}
@@ -275,7 +319,8 @@ async function insertBudget(
   for (const entry of budget.entries) {
     await transaction.runAsync(
       `INSERT INTO entries (sync_id, server_id, server_version, title, type, amount_minor,
-        date_time, description, account_sync_id, category_sync_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        date_time, description, account_sync_id, category_sync_id, created_by_user_id, created_by_username)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT(sync_id) DO UPDATE SET server_id = excluded.server_id,
          server_version = excluded.server_version, title = excluded.title, type = excluded.type,
          amount_minor = excluded.amount_minor, date_time = excluded.date_time,
@@ -283,10 +328,27 @@ async function insertBudget(
          category_sync_id = excluded.category_sync_id
        WHERE entries.server_version IS NULL OR entries.server_version < excluded.server_version`,
       entry.syncId, entry.id, entry.version, entry.title, entry.type, entry.amount,
-      entry.date, entry.description, entry.accountId, entry.categoryId,
+      entry.date, entry.description, entry.accountId, entry.categoryId, entry.authorId, entry.authorName,
+    );
+    if (entry.authorId != null) {
+      await transaction.runAsync(
+        'UPDATE entries SET created_by_user_id = ?, created_by_username = ? WHERE sync_id = ?',
+        entry.authorId, entry.authorName, entry.syncId,
+      );
+    }
+  }
+  for (const transfer of budget.externalTransfers) {
+    await transaction.runAsync('DELETE FROM transfers WHERE sync_id = ?', transfer.syncId);
+    await transaction.runAsync(
+      `INSERT INTO external_transfers (sync_id, account_sync_id, delta_minor, date_time, description, participant_json)
+       VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(sync_id) DO UPDATE SET account_sync_id = excluded.account_sync_id,
+         delta_minor = excluded.delta_minor, date_time = excluded.date_time, description = excluded.description, participant_json = excluded.participant_json`,
+      transfer.syncId, transfer.accountId, transfer.delta, transfer.date, transfer.description,
+      transfer.participant ? JSON.stringify(transfer.participant) : null,
     );
   }
   for (const transfer of budget.transfers) {
+    await transaction.runAsync('DELETE FROM external_transfers WHERE sync_id = ?', transfer.syncId);
     await transaction.runAsync(
       `INSERT INTO transfers (sync_id, server_id, server_version, from_account_sync_id, to_account_sync_id,
         amount_minor, target_amount_minor, source_currency_code, target_currency_code, date_time, description)
@@ -341,7 +403,8 @@ async function updateOpeningBalances(transaction: SQLiteDatabase, budget: Return
         FROM entries WHERE account_sync_id = ?
       UNION ALL SELECT -amount_minor FROM transfers WHERE from_account_sync_id = ?
       UNION ALL SELECT target_amount_minor FROM transfers WHERE to_account_sync_id = ?
-    `, id, id, id);
+      UNION ALL SELECT delta_minor FROM external_transfers WHERE account_sync_id = ?
+    `, id, id, id, id);
     const opening = Number(activity.reduce((balance, { delta }) => balance - BigInt(delta), BigInt(account.balance)));
     if (!Number.isSafeInteger(opening)) return invalid();
     await transaction.runAsync('UPDATE accounts SET opening_balance_minor = ? WHERE sync_id = ?', opening, id);
@@ -398,6 +461,13 @@ async function applyDownload(
     for (const id of deleted.get(entity) ?? []) {
       await transaction.runAsync(`DELETE FROM ${syncTables[entity]} WHERE sync_id = ?`, id);
     }
+  }
+  const obsoleteExternal = full
+    ? (await transaction.getAllAsync<{ syncId: string }>('SELECT sync_id AS syncId FROM external_transfers'))
+      .filter(({ syncId }) => !present.get('TRANSFER')?.has(syncId)).map(({ syncId }) => syncId)
+    : deleted.get('TRANSFER') ?? [];
+  for (const id of obsoleteExternal) {
+    await transaction.runAsync('DELETE FROM external_transfers WHERE sync_id = ?', id);
   }
   await insertBudget(transaction, budget, true);
   for (const entity of ['CATEGORY', 'ACCOUNT'] as const) {
@@ -558,6 +628,7 @@ export async function applyServerConflictEntity(
     categories: new Map<string, Category>(),
     entries: [] as Entry[],
     transfers: [] as Transfer[],
+    externalTransfers: [] as ExternalTransfer[],
   };
   if (entity === 'ACCOUNT') {
     const account = budget.accounts.get(id);
@@ -568,8 +639,10 @@ export async function applyServerConflictEntity(
   } else {
     const transfer = budget.transfers.find((item) => item.syncId === id);
     if (transfer) selected.transfers.push(transfer);
+    const external = budget.externalTransfers.find((item) => item.syncId === id);
+    if (external) selected.externalTransfers.push(external);
   }
-  if (selected.accounts.size || selected.categories.size || selected.transfers.length) {
+  if (selected.accounts.size || selected.categories.size || selected.transfers.length || selected.externalTransfers.length) {
     await insertBudget(transaction, selected, false);
     const account = selected.accounts.get(id);
     if (account) {
@@ -577,7 +650,8 @@ export async function applyServerConflictEntity(
         `SELECT CASE type WHEN 'EXPENSE' THEN -amount_minor ELSE amount_minor END AS amount
            FROM entries WHERE account_sync_id = ?
          UNION ALL SELECT -amount_minor FROM transfers WHERE from_account_sync_id = ?
-         UNION ALL SELECT target_amount_minor FROM transfers WHERE to_account_sync_id = ?`, id, id, id,
+         UNION ALL SELECT target_amount_minor FROM transfers WHERE to_account_sync_id = ?
+         UNION ALL SELECT delta_minor FROM external_transfers WHERE account_sync_id = ?`, id, id, id, id,
       );
       const opening = BigInt(account.balance) - account.activity;
       const balance = activity.reduce((total, item) => total + BigInt(item.amount), opening);

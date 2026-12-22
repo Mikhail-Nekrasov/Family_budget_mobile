@@ -1,3 +1,4 @@
+import { useOffline } from '@/hooks/use-offline';
 import { ThemedGlassView } from '@/components/themed-glass-view';
 import { isGlassEffectAPIAvailable, isLiquidGlassAvailable } from 'expo-glass-effect';
 import { useRouter } from 'expo-router';
@@ -8,8 +9,10 @@ import { DrawerIcon } from '@/components/icons/drawer-icon';
 import { useLanguage } from '@/hooks/use-language';
 import { useThemeColors } from '@/hooks/use-theme-colors';
 
-export function GroupSummaryButton({ groupId, hasSelectedGroups = false, onOpenSources, disabled = false, hidden = false }: { groupId?: number; hasSelectedGroups?: boolean; onOpenSources?: () => void; disabled?: boolean; hidden?: boolean }) {
+export function GroupSummaryButton({ groupId, hasSelectedGroups = false, onOpenSources, disabled: unavailable = false, hidden = false }: { groupId?: number; hasSelectedGroups?: boolean; onOpenSources?: () => void; disabled?: boolean; hidden?: boolean }) {
   const router = useRouter();
+  const offline = useOffline();
+  const disabled = unavailable || offline;
   const { translations } = useLanguage();
   const colors = useThemeColors();
 
@@ -39,7 +42,7 @@ export function GroupSummaryButton({ groupId, hasSelectedGroups = false, onOpenS
           <Path d="M6 6 A10 10 0 0 1 13 3" stroke={colors.textPrimary} strokeWidth={4} fill="none" />
         </Svg>
       )}
-      {groupId === undefined && hasSelectedGroups && (
+      {groupId === undefined && !offline && hasSelectedGroups && (
         <Svg width={12} height={12} viewBox="0 0 12 12" style={styles.check} accessible={false}>
           <Path d="m2 6 3 3 5-6" fill="none" stroke={colors.accent} strokeWidth={2} strokeLinecap="round" />
         </Svg>

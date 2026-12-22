@@ -3,9 +3,9 @@ import { useRouter } from 'expo-router';
 import {
   Pressable,
   ScrollView,
+  View,
   StyleSheet,
   Text,
-  View,
 } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -20,14 +20,14 @@ import { useLanguage } from '@/hooks/use-language';
 
 export default function SettingsScreen() {
   const router = useRouter();
-  const { signOut, busy, error, text, user, needsSignIn, reauthenticate } = useBudgetAuth();
+  const { busy, error, text, user, needsSignIn, reauthenticate } = useBudgetAuth();
   const { locale, translations } = useLanguage();
   const sync = useBudgetSyncStatus();
-  const canRefresh = ['waiting', 'synced', 'pending', 'retrying'].includes(sync.phase)
+  const canRefresh = ['waiting', 'offline', 'synced', 'pending', 'retrying'].includes(sync.phase)
     || (sync.phase === 'conflict' && sync.conflicts.length === 0);
   const syncLabel = needsSignIn ? text.signInAgain : translations.synchronization.status[sync.phase];
   const checkedAt = sync.checkedAt === null ? null : new Intl.DateTimeFormat(locale, {
-    hour: '2-digit', minute: '2-digit', second: '2-digit',
+    hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
   }).format(sync.checkedAt);
   const colors = useThemeColors();
   const insets = useSafeAreaInsets();
@@ -45,6 +45,12 @@ export default function SettingsScreen() {
           automaticallyAdjustsScrollIndicatorInsets={false}
           contentInsetAdjustmentBehavior="never"
           contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + 20 }]}>
+          <Pressable accessibilityRole="button" onPress={() => router.push("/settings/account")}
+            style={[styles.setting, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+            <Text style={[styles.label, {color:colors.textPrimary}]}>{translations.security.account}</Text>
+            <Text numberOfLines={1} style={[styles.value, {color:colors.textSecondary, maxWidth: '55%'}]}>{user?.username}</Text>
+            <Text accessible={false} style={[styles.arrow, { color: colors.textSecondary }]}>›</Text>
+          </Pressable>
           <Pressable
             accessibilityRole="button"
             onPress={() => router.push('/settings/language')}
@@ -138,11 +144,6 @@ export default function SettingsScreen() {
               {translations.settings.loadPreferencesError}
             </Text>
           )}
-          {user && (
-            <Text accessibilityLiveRegion="polite" style={{ color: colors.textSecondary }}>
-              {syncLabel}{checkedAt ? ` · ${checkedAt}` : ''}
-            </Text>
-          )}
           {user && !needsSignIn && (
             <Pressable accessibilityRole="button"
               onPress={() => router.push('/settings/synchronization')}
@@ -150,23 +151,40 @@ export default function SettingsScreen() {
                 backgroundColor: colors.surface, borderColor: colors.border, opacity: pressed ? 0.75 : 1,
               }]}>
               <Text style={[styles.label, { color: colors.textPrimary }]}>{translations.synchronization.page.title}</Text>
+              {sync.phase === 'synced' && (
+                <Text numberOfLines={1} adjustsFontSizeToFit style={[styles.value, { color: colors.textSecondary, maxWidth: '52%' }]}>
+                  {syncLabel}{checkedAt ? ` ${checkedAt}` : ''}
+                </Text>
+              )}
               {sync.conflicts.length > 0 && <Text style={[styles.value, { color: colors.textSecondary }]}>
                 {sync.conflicts.length}
               </Text>}
               <Text accessible={false} style={[styles.arrow, { color: colors.textSecondary }]}>›</Text>
             </Pressable>
           )}
+          {user && (
+            <View>
+              {/* Overlay the translated labels in one row so the tallest sets the height before paint. */}
+              <View pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants"
+                style={{ flexDirection: 'row', opacity: 0 }}>
+                {Object.entries(translations.synchronization.status).map(([phase, label]) =>
+                  phase !== 'synced' && <Text key={phase} style={{ width: '100%', marginRight: '-100%' }}>{label}</Text>
+                )}
+              </View>
+              {(needsSignIn || sync.phase !== 'synced') && (
+                <Text accessibilityLiveRegion="polite" style={[StyleSheet.absoluteFill, { color: colors.textSecondary }]}>
+                  {syncLabel}
+                </Text>
+              )}
+            </View>
+          )}
           {user && !needsSignIn && (
-            <AppButton nativeGlass title={translations.settings.refreshFromServer} onPress={sync.refresh} disabled={busy || !canRefresh} />
+            <AppButton nativeGlass rightIcon="refresh" title={translations.settings.refreshFromServer} onPress={() => { void sync.refreshFromServer(); }} disabled={busy || sync.checkingNetwork || !canRefresh} />
           )}
           {needsSignIn && (
             <AppButton title={text.signInAgain} onPress={reauthenticate} disabled={busy} />
           )}
           {error && <Text style={{ color: colors.textPrimary }}>{error}</Text>}
-          <View style={styles.signOut}>
-            {user && <Text style={{ color: colors.textSecondary }}>{text.signedInAs}: {user.username}</Text>}
-            <AppButton nativeGlass title={text.signOut} onPress={signOut} disabled={busy} />
-          </View>
         </ScrollView>
         <StartupEmptyLayout onLayout={markStartupLayout} />
       </SafeAreaView>
@@ -178,7 +196,6 @@ const styles = StyleSheet.create({
   screen: {
     flex: 1,
   },
-  signOut: { marginTop: 'auto', paddingTop: 24, gap: 12 },
   content: {
     flexGrow: 1,
     padding: 20,

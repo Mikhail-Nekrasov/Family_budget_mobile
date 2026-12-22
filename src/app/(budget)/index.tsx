@@ -1,3 +1,4 @@
+import { useOffline } from '@/hooks/use-offline';
 import { GroupInvitationsButton } from '@/components/groups/group-invitations-button';
 import { useGroupDirectory } from '@/components/groups/group-directory';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -166,14 +167,15 @@ export default function HomeScreen() {
     };
   }, [database, downloadRevision, period, queryKey, type]);
 
-  const { snapshots, includesPersonal, loading: groupLoading, failed: groupFailed, hasSelectedGroups, hasAvailableGroups, hideSourcesButton } = useGroupSummary();
+  const offline = useOffline();
+  const { snapshots, includesPersonal, loading: groupLoading, failed: groupFailed, hasSelectedGroups, hasAvailableGroups, hideSourcesButton } = useGroupSummary(undefined, true);
   const summary = useMemo(() => mergeSummary(
     includesPersonal ? { accounts: localAccounts, categories: localCategories, entries: localEntries } : EMPTY_SUMMARY,
     snapshots, { types: [type], ...summaryBounds(periodBounds(period)), accountIds, categoryIds }, localCategories,
   ), [accountIds, categoryIds, includesPersonal, localAccounts, localCategories, localEntries, period, snapshots, type]);
   const { accounts, categories, entries } = summary;
 
-  if (status === 'ready' && !groupLoading && !groupFailed) {
+  if (!offline && status === 'ready' && !groupLoading && !groupFailed) {
     if (summary.accountIds.length !== accountIds.length) setAccountIds(summary.accountIds);
     if (summary.categoryIds.length !== categoryIds.length || summary.categoryIds.some((id, index) => id !== categoryIds[index])) setCategoryIds(summary.categoryIds);
   }
@@ -414,7 +416,7 @@ export default function HomeScreen() {
                 accessibilityLabel={
                   translations.entries.openEntry(item.title)
                 }
-                onPress={summary.personalIds.has(item.syncId) || item.sharedScope ? () => {
+                onPress={summary.personalIds.has(item.syncId) || item.sharedScope || item.retained ? () => {
                   if (status !== 'ready') {
                     return;
                   }

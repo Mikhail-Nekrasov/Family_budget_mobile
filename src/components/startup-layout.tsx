@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Platform, StyleSheet, View } from 'react-native';
 
+import { useBudgetAuth } from '@/components/budget-auth';
 import { AnimatedSplashOverlay } from '@/components/animated-icon';
 
 const STARTUP_SCREENS = ['home', 'accounts', 'categories', 'exchangeRates', 'settings'] as const;
@@ -11,7 +12,10 @@ export const startupPreloadEnabled = Platform.OS !== 'web';
 
 const StartupContext = createContext<((screen: StartupScreen) => void) | null>(null);
 
-export function StartupLayout({ children }: { children: ReactNode }) {
+export type StartupPhase = 'loading' | 'navigation' | 'failure';
+
+export function StartupLayout({ children, phase }: { children: ReactNode; phase: StartupPhase }) {
+  const { pandaIndex } = useBudgetAuth();
   const [ready, setReady] = useState(!startupPreloadEnabled);
   const [progress, setProgress] = useState(0);
   const finished = useRef(false);
@@ -31,7 +35,7 @@ export function StartupLayout({ children }: { children: ReactNode }) {
   }, []);
 
   useEffect(() => {
-    if (ready) return;
+    if (ready || phase !== 'navigation') return;
     const timer = setTimeout(() => {
       if (finished.current) return;
       finished.current = true;
@@ -41,12 +45,14 @@ export function StartupLayout({ children }: { children: ReactNode }) {
       setReady(true);
     }, STARTUP_TIMEOUT_MS);
     return () => clearTimeout(timer);
-  }, [ready]);
+  }, [phase, ready]);
 
   return (
     <StartupContext.Provider value={startupPreloadEnabled ? markReady : null}>
       {children}
-      <AnimatedSplashOverlay ready={ready} progress={progress} />
+      {phase !== 'failure' && (
+        <AnimatedSplashOverlay pandaIndex={pandaIndex} ready={phase === 'navigation' && ready} progress={0.15 + progress * 0.85} />
+      )}
     </StartupContext.Provider>
   );
 }

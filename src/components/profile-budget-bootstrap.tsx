@@ -2,13 +2,14 @@ import { useThemeColors } from '@/hooks/use-theme-colors';
 import { addNetworkStateListener, getNetworkStateAsync } from 'expo-network';
 import * as SplashScreen from 'expo-splash-screen';
 import { useSQLiteContext } from 'expo-sqlite';
-import { useEffect, useState, type PropsWithChildren } from 'react';
-import { ActivityIndicator, StyleSheet, Text } from 'react-native';
+import { useEffect, useLayoutEffect, useState, type PropsWithChildren } from 'react';
+import { StyleSheet, Text } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { AppButton } from '@/components/app-button';
 import { useBudgetAuth } from '@/components/budget-auth';
 import { ScreenBackground } from '@/components/screen-background';
+import type { StartupPhase } from '@/components/startup-layout';
 import { useLanguage } from '@/hooks/use-language';
 import {
   initializeProfileBudget,
@@ -16,15 +17,26 @@ import {
   UnsupportedSharedBudgetError,
 } from '@/services/initialize-profile-budget';
 
-export function ProfileBudgetBootstrap({ children }: PropsWithChildren) {
+export function ProfileBudgetBootstrap({ children, onPhaseChange }: PropsWithChildren<{
+  onPhaseChange: (phase: StartupPhase) => void;
+}>) {
   const database = useSQLiteContext();
   const { user, text, busy, needsSignIn, reauthenticate, signOut, withBudgetSession } = useBudgetAuth();
   const { translations } = useLanguage();
   const color = useThemeColors().textPrimary;
   const [progress, setProgress] = useState<'checking' | 'ready' | keyof typeof translations.bootstrap>('checking');
   const [retry, setRetry] = useState(0);
+  function retryBootstrap() {
+    setProgress('checking');
+    setRetry((previous) => previous + 1);
+  }
   const userId = user?.userId;
   const ready = progress === 'ready';
+  const loading = progress === 'checking' || progress === 'loading';
+
+  useLayoutEffect(() => {
+    onPhaseChange(ready ? 'navigation' : loading ? 'loading' : 'failure');
+  }, [loading, onPhaseChange, ready]);
 
   useEffect(() => {
     if (!userId || ready) return;
@@ -73,21 +85,21 @@ export function ProfileBudgetBootstrap({ children }: PropsWithChildren) {
   }, [database, needsSignIn, ready, retry, userId, withBudgetSession]);
 
   useEffect(() => {
-    if (progress !== 'checking' && progress !== 'ready') {
+    if (!loading && !ready) {
       void SplashScreen.hideAsync().catch(() => undefined);
     }
-  }, [progress]);
+  }, [loading, ready]);
 
   if (progress === 'ready') return children;
-  if (progress === 'checking') return null;
+  if (progress === 'checking' || progress === 'loading') return null;
 
   return (
     <ScreenBackground>
       <SafeAreaView style={styles.content}>
         <Text accessibilityLiveRegion="polite" style={{ color }}>{translations.bootstrap[progress]}</Text>
-        {progress === 'loading' ? <ActivityIndicator color={color} /> : needsSignIn
+        {needsSignIn
           ? <AppButton title={text.signInAgain} onPress={reauthenticate} disabled={busy} />
-          : <AppButton title={text.retry} onPress={() => setRetry((previous) => previous + 1)} disabled={busy} />}
+          : <AppButton title={text.retry} onPress={retryBootstrap} disabled={busy} />}
         <AppButton title={text.signOut} onPress={signOut} disabled={busy} />
       </SafeAreaView>
     </ScreenBackground>

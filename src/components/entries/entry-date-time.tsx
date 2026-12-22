@@ -247,6 +247,7 @@ export function EntryDateTime({
                 <View style={styles.actions}>
                   <AppButton
                     title={translations.common.select}
+                    variant="primary"
                     keepTitleCentered
                     rightIcon="check"
                     nativeGlass

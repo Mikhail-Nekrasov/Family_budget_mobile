@@ -363,6 +363,7 @@ const selectedMonth = Math.min(month, lastMonth);
         <View style={styles.actions}>
           <AppButton
             title={stage === null ? translations.periods.periodShow : translations.common.select}
+            variant="primary"
             keepTitleCentered
             rightIcon="check"
             nativeGlass

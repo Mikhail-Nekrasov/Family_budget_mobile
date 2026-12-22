@@ -25,12 +25,16 @@ export const BudgetSyncStatus = createContext<{
   phase: BudgetSyncPhase;
   checkedAt: number | null;
   refresh: () => void;
+  refreshFromServer: () => Promise<void>;
+  checkingNetwork: boolean;
   conflicts: SyncConflict[];
   resolveConflict: (conflict: SyncConflict, choice: 'local' | 'server') => Promise<void>;
 }>({
   phase: 'waiting',
   checkedAt: null,
   refresh: () => undefined,
+  refreshFromServer: async () => undefined,
+  checkingNetwork: false,
   conflicts: [],
   resolveConflict: async () => undefined,
 });

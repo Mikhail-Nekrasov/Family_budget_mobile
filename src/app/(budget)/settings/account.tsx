@@ -1,0 +1,362 @@
+import { useFocusEffect, useRouter } from 'expo-router';
+import { useCallback, useEffect, useState } from 'react';
+import { Alert, Image, Keyboard, Pressable, ScrollView, Switch, Text, TextInput, useWindowDimensions, View } from 'react-native';
+import { getPandaFrame, SPLASH_FRAME } from '@/components/login-pandas';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { apiRequest } from '@/api/api-client';
+import { ApiError } from '@/api/api-error';
+import { appleCredential } from '@/api/apple';
+import { useAppleAvailable } from '@/components/apple-button';
+import { AppButton } from '@/components/app-button';
+import { useBudgetAuth } from '@/components/budget-auth';
+import { privacy } from '@/components/budget-privacy';
+import { FormHeader } from '@/components/form-header';
+import { ActionIcon } from '@/components/icons/action-icon';
+import { ThemedGlassView } from '@/components/themed-glass-view';
+import { useGroupDirectory } from '@/components/groups/group-directory';
+import { GroupCard, Initials } from '@/components/groups/group-card';
+import { PasswordField, Strength } from '@/components/password-fields';
+import { ScreenBackground } from '@/components/screen-background';
+import { useLanguage } from '@/hooks/use-language';
+import { useOffline } from '@/hooks/use-offline';
+import { useThemeColors } from '@/hooks/use-theme-colors';
+
+type Profile = {
+  apple: boolean; appleOnly: boolean;
+  email: string | null; registeredAt: string | null;
+  groups: { id: number; name: string }[];
+  devices: { id: string; name: string; current: boolean; lastSeen: string }[];
+};
+type Purpose = 'password' | 'email' | 'newEmail' | 'delete';
+type Page = 'appleLink' | 'main' | 'devices' | 'lock' | 'deleteIntro' | 'leaveAll' | 'owners' | 'form' | 'code';
+
+function DeleteIntroPanda() {
+  const { width, height } = useWindowDimensions();
+  const insets = useSafeAreaInsets();
+  const frame = getPandaFrame(0);
+  const cover = Math.max(width / SPLASH_FRAME.width, height / SPLASH_FRAME.height);
+  const top = Math.max(insets.top + 56, (height - SPLASH_FRAME.height * cover) / 2 + frame.y * cover);
+  const scale = Math.min(cover, Math.max(0, height - top - insets.bottom - 80) / frame.height);
+  return <Image source={require('../../../../assets/images/panda-delete-intro.png')} resizeMode="contain"
+    accessible={false} pointerEvents="none" style={{
+      position: 'absolute', top, left: (width - SPLASH_FRAME.width * cover) / 2 + frame.x * cover
+        + frame.width * (cover - scale) / 2,
+      width: frame.width * scale, height: frame.height * scale,
+    }} />;
+}
+
+export default function SecurityScreen() {
+  const { user, withBudgetSession, signOut, eraseLocal } = useBudgetAuth();
+  const available = useAppleAvailable();
+  const router = useRouter();
+  const { groups } = useGroupDirectory();
+  const offline = useOffline();
+  const c = useThemeColors();
+  const { locale, translations: { auth: a, security: s, common } } = useLanguage();
+  const [profile, setProfile] = useState<Profile>();
+  const [page, setPage] = useState<Page>('main');
+  const [purpose, setPurpose] = useState<Purpose>('password');
+  const [archiveApproved, setArchiveApproved] = useState(false);
+  const [password, setPassword] = useState('');
+  const [next, setNext] = useState('');
+  const [confirmation, setConfirmation] = useState('');
+  const [email, setEmail] = useState('');
+  const [id, setId] = useState('');
+  const [code, setCode] = useState('');
+  const [proof, setProof] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [saved, setSaved] = useState(false);
+  useEffect(() => {
+    if (!saved) return;
+    const timer = setTimeout(() => setSaved(false), 2500);
+    return () => clearTimeout(timer);
+  }, [saved]);
+  const [timeout, setTimeoutValue] = useState(() => privacy?.timeout() ?? -1);
+  const [deadline, setDeadline] = useState(0);
+  const [time, setTime] = useState(Date.now);
+  const wait = Math.max(0, Math.ceil((deadline - time) / 1000));
+  const userId = user?.userId;
+  const refresh = useCallback(async () => {
+    if (!userId || offline) return;
+    try {
+      const result = await withBudgetSession(userId, () => apiRequest('/api/auth/security'));
+      const updated = result as Profile;
+      setProfile(updated);
+      if (updated.groups.length === 0) {
+        setPage(current => current === 'owners' || current === 'leaveAll' ? 'form' : current);
+      }
+    } catch { setError(a.failed); }
+  }, [a.failed, userId, offline, withBudgetSession]);
+  useFocusEffect(useCallback(() => { void refresh(); }, [refresh]));
+  useEffect(() => {
+    if (!deadline) return;
+    const timer = setInterval(() => {
+      setTime(Date.now());
+      if (Date.now() >= deadline) clearInterval(timer);
+    }, 250);
+    return () => clearInterval(timer);
+  }, [deadline]);
+
+  function home() {
+    Keyboard.dismiss(); setSaved(false);
+    setPage('main'); setError(''); setPassword(''); setNext(''); setConfirmation('');
+    setCode(''); setEmail(''); setId(''); setProof('');
+  }
+  function begin(action: Purpose) {
+    setError(''); setPurpose(action); setArchiveApproved(false);
+    setPage(action === 'delete' && profile?.groups.length ? 'owners' : 'form');
+  }
+  function confirm(title: string, action: () => void) {
+    Alert.alert(title, undefined, [{ text: a.cancel, style: 'cancel' }, { text: common.confirmAction, onPress: action }]);
+  }
+  async function run(work: () => Promise<void>, sendingCode = false) {
+    if (busy) return;
+    Keyboard.dismiss(); setBusy(true); setError(''); setSaved(false);
+    try { await work(); }
+    catch (e) {
+      if (e instanceof ApiError && e.message === 'GROUPS') {
+        home();
+        await refresh();
+        setPage('owners');
+        return;
+      }
+      if (e instanceof ApiError && purpose === 'password' &&
+          ['COMMON_PASSWORD', 'BREACHED_PASSWORD', 'REUSED_PASSWORD', 'MISMATCH',
+            'Password must be between 8 and 128 characters'].includes(e.message)) {
+        setPage('form'); setNext(''); setConfirmation(''); setId(''); setProof(''); setCode('');
+      }
+      if (e instanceof ApiError && e.status === 503 && e.message === 'Email delivery is unavailable') {
+        setError((purpose === 'email' && profile?.apple) || purpose === 'newEmail' || (purpose === 'email' && page === 'code' && !sendingCode)
+          ? s.newEmailUnavailable : a.emailUnavailable);
+        return;
+      }
+      const errors: Record<string, string> = {
+        APPLE_INVALID: a.retryApple, APPLE_CONFLICT: a.appleConflict,
+        COMMON_PASSWORD: s.commonPassword, BREACHED_PASSWORD: s.breached, WRONG_PASSWORD: a.credentials,
+        REUSED_PASSWORD: s.different, INVALID_CODE: a.invalidCode, EMAIL_USED: a.registrationConflict,
+        EMAIL_REQUIRED: s.needEmail, 'Enter a valid email address': a.invalidEmail,
+      };
+      setError(e instanceof ApiError ? e.status === 429 ? s.wait : errors[e.message] ?? a.failed : a.failed);
+    } finally { setBusy(false); }
+  }
+  function post(path: string, data: object) {
+    if (!userId) throw new Error();
+    return withBudgetSession(userId, headers => apiRequest('/api/auth/security/' + path,
+      { method: 'POST', headers, body: JSON.stringify(data) }));
+  }
+  function manageApple(action: 'link' | 'unlink' | 'delete' | 'password') {
+    if (!userId) return;
+    void run(async () => {
+      const completed = await withBudgetSession(userId, async headers => {
+        const credentials = await appleCredential(headers);
+        if (!credentials) return false;
+        const fields = action === 'password' ? { password: next, confirmation }
+          : action === 'link' ? { password } : action === 'delete' ? { archive: archiveApproved } : {};
+        await apiRequest('/api/auth/apple/manage', {
+          method: 'POST', headers, body: JSON.stringify({ ...credentials, action, ...fields }),
+        });
+        return true;
+      });
+      if (!completed) return;
+      if (action === 'delete') { eraseLocal(); return; }
+      home();
+      await refresh();
+    });
+  }
+  function challenge(value: unknown) {
+    if (typeof value !== 'string') throw new Error();
+    setId(value); setCode(''); setProof(''); setPage('code');
+    setTime(Date.now()); setDeadline(Date.now() + 60000);
+  }
+  function deleteLegacy() {
+    confirm(s.warning, () => void run(async () => {
+      await post('delete-legacy', { password, archive: archiveApproved });
+      eraseLocal();
+    }));
+  }
+  function send() {
+    void run(async () => {
+      if (appleEmail) {
+        if (!userId) return;
+        const target = email.trim();
+        const result = await withBudgetSession(userId, async headers => {
+          const credentials = await appleCredential(headers);
+          if (!credentials) return null;
+          return apiRequest('/api/auth/apple/email', {
+            method: 'POST', headers, body: JSON.stringify({ ...credentials, email: target }),
+          });
+        });
+        if (result === null) return;
+        challenge(result);
+        setEmail(target);
+        setPurpose('newEmail');
+        return;
+      }
+      challenge(await post('code', {
+        purpose, password, email: email.trim(), id: id || undefined,
+        newPassword: purpose === 'password' ? next : undefined,
+      }));
+    }, true);
+  }
+  function verify() {
+    void run(async () => {
+      const token = proof || await post('verify', { purpose, id, code });
+      if (typeof token !== 'string') throw new Error();
+      if (purpose === 'email') { setPurpose('newEmail'); challenge(token); return; }
+      setProof(token);
+      await post('finish', { purpose, id, token, password: next, confirmation, archive: purpose === 'delete' && archiveApproved });
+      if (purpose === 'delete') { eraseLocal(); return; }
+      home(); setSaved(true);
+      await refresh();
+    });
+  }
+  function revokeOthers() {
+    confirm(s.others + '?', () => void run(async () => {
+      await post('revoke', { id: 'all' }); await refresh();
+    }));
+  }
+  function configure(seconds: number) {
+    void run(async () => {
+      if (await privacy?.configure(seconds, s.unlock)) setTimeoutValue(seconds);
+      else setError(a.failed);
+    });
+  }
+
+  const display = (date: string) => new Date(date).toLocaleString(locale);
+  const color = c.textPrimary;
+  const card = { backgroundColor: c.surface, padding: 15, borderRadius: 16, color, fontSize: 16 };
+  const creation = !!profile?.appleOnly && purpose === 'password';
+  const appleEmail = !!profile?.apple && purpose === 'email';
+  const appleDelete = !!profile?.apple && purpose === 'delete';
+  const blocked = profile?.appleOnly || !profile?.email || profile.email.endsWith('@privaterelay.appleid.com');
+  const labels = { password: profile?.appleOnly ? a.createPassword : s.changePassword, email: s.changeEmail, newEmail: s.newEmail, delete: s.remove };
+  const title = page === 'appleLink' ? a.linkApple : page === 'main' ? s.account : page === 'devices' ? s.devices : page === 'lock' ? s.lock
+    : page === 'leaveAll' ? s.leaveAll : page === 'deleteIntro' ? s.remove
+    : page === 'code' ? a.verifyEmail : labels[purpose];
+  const disabled = busy || offline;
+  const back = page === 'main' ? () => router.back() : page === 'leaveAll' ? () => setPage('owners')
+    : page === 'owners' ? () => setPage('deleteIntro') : home;
+  const length = Array.from(next).length;
+  const invalid = purpose === 'password' && (length < 8 || length > 128 || next !== confirmation || next === password);
+  return <ScreenBackground>
+    <FormHeader title={title} disabled={busy} onBack={back}
+      right={page === 'main' ? (
+        <Pressable accessibilityRole="button" accessibilityLabel={s.remove} disabled={disabled || !profile}
+          onPress={() => { setError(''); setPage('deleteIntro'); }}
+          style={({ pressed }) => ({ width: 44, height: 44, borderRadius: 22, overflow: 'hidden',
+            alignItems: 'center', justifyContent: 'center', opacity: disabled || !profile ? 0.4 : pressed ? 0.65 : 1 })}>
+          <ThemedGlassView pointerEvents="none" glassEffectStyle="regular"
+            style={{ position: 'absolute', width: 44, height: 44, borderRadius: 22 }} />
+          <ActionIcon name="delete" color={c.danger} size={24} />
+        </Pressable>
+      ) : null} />
+    {page === 'deleteIntro' && <DeleteIntroPanda />}
+    <SafeAreaView edges={['bottom']} style={{ flex: 1 }}>
+      {page === 'deleteIntro' ? <View style={{ flex: 1 }} /> : <ScrollView key={page} style={{ flex: 1 }} automaticallyAdjustKeyboardInsets keyboardShouldPersistTaps="handled"
+        contentContainerStyle={{ padding: 20, gap: 12 }}>
+        {page === 'main' && <>
+          <View style={{ alignItems: 'center', gap: 8 }}><Initials name={user?.username ?? ''} size={64} />
+            <Text style={{ color, fontWeight: '600', fontSize: 20 }}>{user?.username}</Text></View>
+          <Text style={card}>{profile?.email ?? (profile ? s.needEmail : '—')}</Text>
+          <Text style={{color}}>{s.date}</Text>
+          <Text style={card}>{profile?.registeredAt ? display(profile.registeredAt) : '—'}</Text>
+          <Text style={{ color, fontWeight: '600' }}>{a.methods}</Text>
+          {(['password','email'] as const).map(item =>
+            <AppButton key={item} nativeGlass rightIcon={item === 'password' ? 'key' : 'envelope'} title={labels[item]} disabled={disabled || !profile?.email || (!available && (item === 'email' ? profile.apple : profile.appleOnly))} onPress={() => begin(item)} />)}
+          {available && profile && <AppButton nativeGlass rightIcon={profile.apple ? 'unlinkApple' : 'linkApple'} title={profile.apple ? a.unlinkApple : a.linkApple}
+            disabled={disabled || !profile.email || (profile.apple && blocked)}
+            onPress={() => profile.apple ? confirm(a.unlinkApple + '?', () => manageApple('unlink')) : setPage('appleLink')} />}
+          {profile?.apple && blocked && <Text style={{ color }}>{a.unlinkHint}</Text>}
+          <AppButton nativeGlass rightIcon="devices" title={s.devices} disabled={disabled || !profile} onPress={() => setPage('devices')} />
+          {privacy && <AppButton nativeGlass rightIcon="appLock" title={s.lock} onPress={() => setPage('lock')} />}
+          <AppButton nativeGlass rightIcon="logout" title={a.signOut} onPress={signOut} disabled={busy} />
+          {!profile && !!error && <AppButton nativeGlass title={a.retry} onPress={() => void refresh()} />}
+        </>}
+        {page === 'devices' && <>
+          {profile?.devices.map(d => <View key={d.id} style={{ gap: 6 }}>
+            <Text style={card}>{d.name}{d.current ? ' · ' + s.thisDevice : ''}{'\n'}{display(d.lastSeen)}</Text>
+          </View>)}
+        </>}
+        {page === 'lock' && <>
+          <View style={{ flexDirection:'row', alignItems:'center', justifyContent:'space-between' }}>
+            <Text style={{ color }}>{s.lock}</Text>
+            <Switch value={timeout >= 0} disabled={busy} onValueChange={v => configure(v ? 0 : -1)} />
+          </View>
+          {timeout >= 0 && [0,60,300,900].map(seconds =>
+            <AppButton key={seconds} nativeGlass variant={timeout === seconds ? 'primary' : 'default'}
+              title={seconds ? seconds / 60 + ' ' + s.minutes : s.now} disabled={busy} onPress={() => configure(seconds)} />)}
+        </>}
+        {page === 'leaveAll' && profile?.groups.map(group => {
+          const details = groups.find(item => item.id === group.id);
+          return <View key={group.id} style={{ opacity: disabled ? 0.45 : 1 }}>
+            <GroupCard name={group.name} iconKey={details?.iconKey} iconColor={details?.iconColor}
+              members={details?.members.map(member => member.username) ?? []}
+              onPress={disabled ? undefined : () => router.push({ pathname: '/settings/assign-owner',
+                params: { groupId: String(group.id), name: group.name } })} />
+          </View>;
+        })}
+        {page === 'owners' && <>
+          <Text style={{color}}>{s.transfer}</Text>
+          <AppButton nativeGlass title={s.leaveAll} disabled={disabled} onPress={() => setPage('leaveAll')} />
+          <AppButton nativeGlass title={s.archive} disabled={disabled} onPress={() => { setArchiveApproved(true); setPage('form'); }} />
+        </>}
+        {page === 'appleLink' && <>
+          <Text style={{ color }}>{a.applePassword}</Text>
+          <PasswordField label={s.current} value={password} change={setPassword} disabled={busy} current />
+          <AppButton nativeGlass variant="primary" loading={busy} rightIcon="linkApple" title={a.linkApple}
+            disabled={disabled || !password} onPress={() => manageApple('link')} />
+        </>}
+        {page === 'form' && <>
+          {purpose === 'delete' && <Text style={card}>{s.warning}</Text>}
+          {!!profile?.email && <Text style={card}>{profile.email}</Text>}
+          {purpose === 'email' && <TextInput value={email} placeholder={s.newEmail} placeholderTextColor={c.textSecondary}
+            keyboardType="email-address" autoCapitalize="none" autoCorrect={false} style={card} onChangeText={setEmail} editable={!busy} />}
+          {!creation && !appleDelete && !appleEmail && <PasswordField label={s.current} value={password} change={setPassword} disabled={busy} current />}
+          {purpose === 'password' && <>
+            <PasswordField label={s.newPassword} value={next} change={setNext} disabled={busy} />
+            <Strength password={next} />
+            <PasswordField label={a.confirm} value={confirmation} change={setConfirmation} disabled={busy} />
+            {next !== '' && next === password && <Text style={{color}}>{s.different}</Text>}
+            {!!confirmation && confirmation !== next && <Text style={{color}}>{a.mismatch}</Text>}
+            {length > 128 && <Text style={{color}}>{a.passwordLength}</Text>}
+          </>}
+          {appleDelete ? (
+            <AppButton nativeGlass variant="destructive" rightIcon="delete" title={s.remove} loading={busy}
+              disabled={disabled || !available} onPress={() => confirm(s.warning, () => manageApple('delete'))} />
+          ) : creation ? (
+            <AppButton nativeGlass variant="primary" title={a.createPassword} loading={busy}
+              disabled={disabled || invalid || !available} onPress={() => manageApple('password')} />
+          ) : purpose === 'delete' && profile?.email === null ? (
+            <AppButton nativeGlass variant="destructive" rightIcon="delete" loading={busy} title={s.remove}
+              disabled={disabled || !password} onPress={deleteLegacy} />
+          ) : (
+            <AppButton nativeGlass variant="primary" loading={busy} rightIcon="sendCode" title={a.sendCode}
+            disabled={disabled || (appleEmail ? !available : !password) || invalid || (purpose === 'email' && !email.trim())} onPress={send} />
+          )}
+        </>}
+        {page === 'code' && <>
+          <Text style={card}>{purpose === 'newEmail' ? email : profile?.email}</Text>
+          <TextInput placeholder={a.verificationCode} placeholderTextColor={c.textSecondary} autoComplete="one-time-code"
+            keyboardType="number-pad" value={code} editable={!busy && !proof} style={card}
+            onChangeText={v => setCode(v.replace(/\D/g,'').slice(0,6))} />
+          <AppButton nativeGlass rightIcon={purpose === 'delete' ? 'delete' : undefined} variant={purpose === 'delete' ? 'destructive' : 'primary'} loading={busy}
+            title={purpose === 'delete' ? s.remove : purpose === 'email' ? a.verifyCode : common.save}
+            disabled={disabled || code.length !== 6} onPress={() => purpose === 'delete' ? confirm(s.warning,verify) : verify()} />
+          <AppButton nativeGlass rightIcon="sendCode" title={a.resendCode} titleSuffix={wait ? String(wait) : undefined}
+            disabled={disabled || wait > 0} onPress={send} />
+        </>}
+        {page === 'main' && saved && !error && <Text accessibilityLiveRegion="polite" style={{color}}>{s.saved}</Text>}
+        {!!error && <Text accessibilityLiveRegion="polite" style={{color}}>{error}</Text>}
+      </ScrollView>}
+      {page !== 'main' && <View style={{ paddingHorizontal: 20, paddingBottom: 12, gap: 12 }}>
+        {page === 'deleteIntro' ? (
+          <AppButton nativeGlass variant="destructive" rightIcon="delete" title={s.remove} disabled={disabled || !profile} onPress={() => begin('delete')} />
+        ) : <>
+          {page === 'devices' && <AppButton nativeGlass rightIcon="logoutDevices" title={s.others} disabled={disabled} onPress={revokeOthers} />}
+          <AppButton nativeGlass rightIcon="cancel" title={a.cancel} disabled={busy} onPress={page === 'leaveAll' ? back : home} />
+        </>}
+      </View>}
+    </SafeAreaView>
+  </ScreenBackground>;
+}

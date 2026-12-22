@@ -88,7 +88,7 @@ export default function AccountOverviewScreen() {
   // eslint-disable-next-line react-hooks/exhaustive-deps -- An applied download refreshes the focused query.
   }, [downloadRevision, database]));
 
-  const { snapshots, includesPersonal, hasSelectedGroups, hasAvailableGroups, hideSourcesButton, loading, failed: groupFailed } = useGroupSummary();
+  const { snapshots, includesPersonal, hasSelectedGroups, hasAvailableGroups, hideSourcesButton, loading, failed: groupFailed } = useGroupSummary(undefined, true);
   const currency = selectedCurrency ?? data?.primaryCurrency ?? null;
   const overview = useMemo(() => data && currency && !loading && !groupFailed
     ? calculateAccountOverview(accountsForOverview(data.accounts, snapshots, includesPersonal), currency, data.snapshot)

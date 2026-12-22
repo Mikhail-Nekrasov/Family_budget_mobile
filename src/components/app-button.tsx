@@ -22,9 +22,10 @@ type AppButtonProps = {
   disabled?: boolean;
   loading?: boolean;
   rightSymbol?: string;
+  titleSuffix?: string;
   rightIcon?: ActionIconName;
   nativeGlass?: boolean;
-  variant?: 'default' | 'danger' | 'primary' | 'primaryDanger';
+  variant?: 'default' | 'danger' | 'primary' | 'primaryDanger' | 'destructive';
   keepTitleCentered?: boolean;
   compact?: boolean;
   iconOnly?: boolean;
@@ -37,6 +38,7 @@ export function AppButton({
   disabled = false,
   loading = false,
   rightSymbol,
+  titleSuffix,
   rightIcon,
   keepTitleCentered = false,
   compact = false,
@@ -54,11 +56,12 @@ export function AppButton({
     isGlassEffectAPIAvailable() &&
     isLiquidGlassAvailable();
 
-  const highlighted = variant === 'primary' || variant === 'primaryDanger';
+  const buttonTint = variant === 'destructive' ? 'rgba(230, 48, 48, 0.21)' : colors.primaryButtonTint;
+  const highlighted = variant === 'destructive' || variant === 'primary' || variant === 'primaryDanger';
   const palette = {
     text: variant === 'primary'
       ? colors.primaryButtonText
-      : variant === 'danger' || variant === 'primaryDanger' ? colors.danger : colors.accent,
+      : variant === 'destructive' || variant === 'danger' || variant === 'primaryDanger' ? colors.danger : colors.accent,
     edgeTop: colors.glassEdgeTop,
     edgeLeft: colors.glassEdgeLeft,
     edgeShadow: colors.glassEdgeShadow,
@@ -68,7 +71,7 @@ export function AppButton({
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={title}
+      accessibilityLabel={titleSuffix ? `${title} ${titleSuffix}` : title}
       accessibilityState={{
         disabled: unavailable,
         busy: loading,
@@ -90,7 +93,7 @@ export function AppButton({
       {useNativeGlass ? (
         <ThemedGlassView
           glassEffectStyle="regular"
-          tintColor={highlighted ? colors.primaryButtonTint : undefined}
+          tintColor={highlighted ? buttonTint : undefined}
           pointerEvents="none"
           style={[
             StyleSheet.absoluteFill,
@@ -112,7 +115,7 @@ export function AppButton({
           {highlighted && (
             <View
               pointerEvents="none"
-              style={[StyleSheet.absoluteFill, { backgroundColor: colors.primaryButtonTint }]}
+              style={[StyleSheet.absoluteFill, { backgroundColor: buttonTint }]}
             />
           )}
 
@@ -142,7 +145,7 @@ export function AppButton({
         </>
       )}
 
-      {loading && !iconOnly && (
+      {loading && !iconOnly && !rightIcon && (
         <ActivityIndicator
           color={palette.text}
           size="small"
@@ -160,7 +163,7 @@ export function AppButton({
             },
           ]}
         >
-          {title}
+          {title}{titleSuffix && <Text style={styles.titleSuffix}>{`  ${titleSuffix}`}</Text>}
         </Text>
       )}
 
@@ -249,6 +252,7 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     textAlign: 'center',
   },
+  titleSuffix: { fontVariant: ['tabular-nums'] },
   symbolCircle: {
     position: 'absolute',
     right: 12,

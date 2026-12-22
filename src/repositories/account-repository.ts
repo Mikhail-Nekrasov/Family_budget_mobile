@@ -280,6 +280,9 @@ export async function canDeleteLocalAccount(
             WHERE from_account_sync_id = accounts.sync_id
                OR to_account_sync_id = accounts.sync_id
           )
+          AND NOT EXISTS (
+            SELECT 1 FROM external_transfers WHERE account_sync_id = accounts.sync_id
+          )
       ) AS deletable
     `,
     syncId,
@@ -310,6 +313,9 @@ export async function deleteLocalAccount(
               SELECT 1 FROM transfers
               WHERE from_account_sync_id = accounts.sync_id
                  OR to_account_sync_id = accounts.sync_id
+            )
+            AND NOT EXISTS (
+              SELECT 1 FROM external_transfers WHERE account_sync_id = accounts.sync_id
             )
         `,
         syncId,

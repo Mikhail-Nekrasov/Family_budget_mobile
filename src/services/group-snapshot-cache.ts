@@ -8,8 +8,8 @@ import { getGroupSubscriptionAccess, getMyOperationPermissions, listGroupInvitat
 import { listSharedEntryCategories, type SharedCategoryChoice } from '@/api/api-shared-entries';
 import { importLocalSharedAccountDisplay } from '@/services/shared-account-display';
 
-type EntryOptions = { categories: SharedCategoryChoice[]; permissions?: OperationPermissions };
-type CachedGroup = { source: GroupSource; snapshot?: GroupSnapshot; options?: Record<number, EntryOptions> };
+type EntryOptions = { unconfirmed?: boolean; categories: SharedCategoryChoice[]; permissions?: OperationPermissions };
+type CachedGroup = { source: GroupSource; snapshot?: GroupSnapshot; options?: Record<number, EntryOptions>; ownedPermissions?: Record<number, OperationPermissions> };
 type GroupCache = { groups: CachedGroup[]; eligible: boolean };
 
 async function readStoredGroupCache(database: SQLiteDatabase): Promise<GroupCache | undefined> {
@@ -57,6 +57,15 @@ export async function writeGroupSummaryPreference(
   `, groupId, preference, enabled ? 'true' : 'false', groupId);
 }
 
+export async function cacheGroupMode(database: SQLiteDatabase, group: GroupSource['group']) {
+  await database.runAsync(`UPDATE group_snapshot_cache SET payload=json_set(payload,
+    '$.groups[' || j.key || '].source.group', json(?),
+    '$.groups[' || j.key || '].snapshot.group', json(?))
+    FROM (SELECT key FROM group_snapshot_cache, json_each(payload,'$.groups')
+      WHERE json_extract(value,'$.source.group.id')=?) j WHERE id=1`,
+    JSON.stringify(group), JSON.stringify(group), group.id);
+}
+
 async function writeGroupCache(database: SQLiteDatabase, cache: GroupCache) {
   const result = await database.runAsync(
     'INSERT INTO group_snapshot_cache (id, payload) VALUES (1, ?) ON CONFLICT(id) DO UPDATE SET payload = excluded.payload WHERE payload <> excluded.payload',
@@ -87,9 +96,23 @@ export async function syncGroupCache(database: SQLiteDatabase, userId: string, h
           account.active && account.accountId != null
             ? getMyOperationPermissions(groupId, account.accountId).catch(() => undefined) : undefined,
         ]);
-        options[account.id] = { categories: categories ?? [], permissions };
+        const previousOptions = item.options?.[account.id];
+        options[account.id] = {
+          categories: categories ?? previousOptions?.categories ?? [],
+          permissions: account.active ? permissions ?? previousOptions?.permissions : undefined,
+          unconfirmed: !categories || !permissions,
+        };
       }
       item.options = options;
+      const ownedPermissions: Record<number, OperationPermissions> = {};
+      if (item.source.group.mode === 'ACTIVE') {
+        for (const account of snapshot.accounts) {
+          if (account.archivedAt) continue;
+          const rights = await getMyOperationPermissions(groupId, account.id).catch(() => undefined);
+          if (rights) ownedPermissions[account.id] = rights;
+        }
+      }
+      item.ownedPermissions = ownedPermissions;
     } catch (error) {
       if (error instanceof ApiError && (error.status === 403 || error.status === 404)) denied.add(groupId);
       else if (__DEV__) console.warn('[BudgetSync] Group snapshot refresh failed', groupId);
@@ -113,23 +136,23 @@ export async function syncGroupCache(database: SQLiteDatabase, userId: string, h
   }
   changed = await writeGroupCache(database, {
     eligible,
-    groups: groups.filter(({ source }) => !denied.has(source.group.id)).map(({ source, snapshot, options }) => ({
-      source, snapshot: snapshots.get(source.group.id) ?? snapshot, options,
+    groups: groups.filter(({ source }) => !denied.has(source.group.id)).map(({ source, snapshot, options, ownedPermissions }) => ({
+      source, snapshot: snapshots.get(source.group.id) ?? snapshot, options, ownedPermissions,
     })),
   }) || changed;
   return changed;
 }
 
 
-export function listWritableSharedEntryAccounts(cache: GroupCache | undefined, userId: string, type: EntryType) {
+export function listWritableSharedEntryAccounts(cache: GroupCache | undefined, userId: string, type: EntryType, own = true) {
   return (cache?.groups ?? []).flatMap(({ source, snapshot, options }) => {
     if (source.group.mode !== 'ACTIVE') return [];
     return (snapshot?.shares ?? []).flatMap(({ account }) => {
       const access = options?.[account.id];
-      if (!account.active || account.accountId == null || !access?.permissions?.ownOperations
+      if (!account.active || account.accountId == null || !access || !(own ? access.permissions?.ownOperations : access.permissions?.otherOperations)
           || String(account.ownerId) === userId) return [];
       const categories = access.categories.filter((category) => category.type === type);
-      return categories.length ? [{ groupId: source.group.id, account, categories }] : [];
+      return categories.length ? [{ groupId: source.group.id, account, categories, unconfirmed: access.unconfirmed }] : [];
     });
   });
 }

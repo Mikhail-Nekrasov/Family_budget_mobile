@@ -27,8 +27,6 @@ export default function GroupsLayout() {
           { type: 'custom', element: <GroupInvitationsButton />, hidesSharedBackground: true },
         ],
       }} />
-      <Stack.Screen name="invitations/index" options={{ title: translations.groups.invitations }} />
-      <Stack.Screen name="invitations/[invitationId]" options={{ title: translations.groups.invitation }} />
       <Stack.Screen name="member" options={{ headerShown: false }} />
       <Stack.Screen name="my-accounts" options={{ headerShown: false, gestureEnabled: false }} />
       <Stack.Screen name="assign-owner" options={{ headerShown: false, gestureEnabled: false }} />

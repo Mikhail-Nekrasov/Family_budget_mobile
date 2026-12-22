@@ -1,5 +1,6 @@
+import { useOffline } from '@/hooks/use-offline';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useState } from 'react';
 import { RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import ReorderableList, { useReorderableDrag } from 'react-native-reorderable-list';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -24,22 +25,15 @@ function ReorderableGroupCard({ group, saving }: { group: GroupRow; saving: bool
 }
 
 export default function GroupsScreen() {
+  const offline = useOffline();
   const { groups, order, setOrder, loading, failed, refresh } = useGroupDirectory();
   const { user, needsSignIn, withBudgetSession } = useBudgetAuth();
   const { translations } = useLanguage();
   const labels = translations.groups;
   const colors = useThemeColors();
   const router = useRouter();
-  const { tab: requestedTab, changed, joinedGroup, joinedName, joinedMode, acceptedInvitation } =
-    useLocalSearchParams<{ tab?: 'active' | 'archived'; changed?: string; joinedGroup?: string; joinedName?: string; joinedMode?: string; acceptedInvitation?: string }>();
-  const lastAccepted = useRef<string | undefined>(undefined);
-  useFocusEffect(useCallback(() => {
-    if (!joinedGroup || !acceptedInvitation || lastAccepted.current === acceptedInvitation) return;
-    lastAccepted.current = acceptedInvitation;
-    router.push({ pathname: '/groups/my-accounts', params: {
-      groupId: joinedGroup, joined: '1', name: joinedName, mode: joinedMode,
-    } });
-  }, [acceptedInvitation, joinedGroup, joinedMode, joinedName, router]));
+  const { tab: requestedTab, changed } =
+    useLocalSearchParams<{ tab?: 'active' | 'archived'; changed?: string }>();
   const [tab, setTab] = useState<'active' | 'archived'>(requestedTab ?? 'active');
   const [applied, setApplied] = useState(changed);
   if (changed && changed !== applied) {
@@ -69,7 +63,7 @@ export default function GroupsScreen() {
       <SafeAreaView edges={['left', 'right', 'bottom']} style={styles.screen}>
         <View style={styles.top}>
           <AppButton title={labels.create} nativeGlass rightSymbol="＋"
-            disabled={!!draft.draftRows || tab === 'archived' || !user || needsSignIn}
+            disabled={offline || !!draft.draftRows || tab === 'archived' || !user || needsSignIn}
             onPress={() => router.push('/groups/new')} />
           <View style={styles.tabs}>
             <ScreenTabs options={[{ value: 'active', label: labels.active }, { value: 'archived', label: labels.archived }]}
@@ -105,7 +99,7 @@ export default function GroupsScreen() {
             <AppButton nativeGlass keepTitleCentered
               title={draft.draftRows ? translations.common.finishReordering : translations.common.reorder}
               rightIcon={draft.draftRows ? 'check' : undefined}
-              disabled={draft.saving}
+              disabled={offline || draft.saving}
               onPress={() => {
                 setOrderError(false);
                 if (draft.draftRows) void draft.finish();

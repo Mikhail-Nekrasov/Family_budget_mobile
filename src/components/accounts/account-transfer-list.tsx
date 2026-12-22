@@ -121,6 +121,7 @@ type AccountTransferListProps = {
   locale: string;
   enabled: boolean;
   empty: FlatListProps<Account>['ListEmptyComponent'];
+  footer?: FlatListProps<Account>['ListFooterComponent'];
   contentStyle: FlatListProps<Account>['contentContainerStyle'];
   onOpen: (account: Account) => void;
   onFirstCardLayout?: () => void;
@@ -132,6 +133,7 @@ export function AccountTransferList({
   locale,
   enabled,
   empty,
+  footer,
   contentStyle,
   onOpen,
   onFirstCardLayout,
@@ -270,6 +272,7 @@ export function AccountTransferList({
             contentContainerStyle={contentStyle}
             contentInsetAdjustmentBehavior="never"
             ListEmptyComponent={empty}
+            ListFooterComponent={footer}
             scrollEnabled={previewId === null}
             onScroll={onScroll}
             scrollEventThrottle={16}

@@ -1,3 +1,5 @@
+import { MenuButton } from '@/components/menu-button';
+import { useOffline } from '@/hooks/use-offline';
 import { FormScreen } from '@/components/form-screen';
 import { GroupSummarySources } from '@/components/groups/group-summary-sources';
 import type { SummarySelection } from '@/services/summary-selection';
@@ -35,7 +37,22 @@ export default function AnalyticsRoute() {
   const { fromGroup, launch } = useLocalSearchParams<{ fromGroup?: string; launch?: string }>();
   const groupId = typeof fromGroup === 'string' && /^[1-9]\d*$/.test(fromGroup) ? Number(fromGroup) : undefined;
   const initialGroup = Number.isSafeInteger(groupId) ? groupId : undefined;
-  return <AnalyticsScreen key={initialGroup === undefined ? 'analytics' : `${initialGroup}:${launch ?? ''}`} initialGroup={initialGroup} />;
+  const { translations } = useLanguage();
+  const colors = useThemeColors();
+  return (
+    <View style={styles.screen}>
+      <SafeAreaView edges={['top', 'left', 'right']} style={{ backgroundColor: colors.background }}>
+        <View style={[styles.topBar, { borderBottomColor: colors.border }]}>
+          <MenuButton />
+          <Text accessibilityRole="header" style={[styles.screenTitle, { color: colors.textPrimary }]}>
+            {translations.navigation.analytics}
+          </Text>
+          <View style={styles.topBarSpacer} />
+        </View>
+      </SafeAreaView>
+      <AnalyticsScreen key={initialGroup === undefined ? 'analytics' : `${initialGroup}:${launch ?? ''}`} initialGroup={initialGroup} />
+    </View>
+  );
 }
 
 function AnalyticsScreen({ initialGroup }: { initialGroup?: number }) {
@@ -55,8 +72,9 @@ function AnalyticsScreen({ initialGroup }: { initialGroup?: number }) {
   const [customPeriod, setCustomPeriod] = useState<CustomPeriod | null>(() => initialGroup === undefined ? null : { kind: 'all' });
   const [rangeVisible, setRangeVisible] = useState(false);
   const period = useMemo(() => customPeriod ?? periodAt(kind, anchor), [customPeriod, kind, anchor]);
+  const offline = useOffline();
   const { data, accounts, loading, failed, groupFailed, chartSources, hasSelectedGroups, hasAvailableGroups, hideSourcesButton } = useAnalyticsEntries(type, period, undefined, accountIds, selection);
-  if (!loading && !failed && !groupFailed && data.accountIds.length !== accountIds.length) {
+  if (!offline && !loading && !failed && !groupFailed && data.accountIds.length !== accountIds.length) {
     setAccountIds(data.accountIds);
   }
   const { categoryTotals, chartCategories, totalMinor, byType, conversionIncomplete, loading: converting } = useEntryConversion({
@@ -216,20 +234,20 @@ function AnalyticsScreen({ initialGroup }: { initialGroup?: number }) {
                     >
                       <Pressable
                         accessibilityRole="button"
-                        accessibilityLabel={accountIds.length ? translations.filters.selectedAccounts(accountIds.length) : translations.filters.allAccounts}
+                        accessibilityLabel={data.accountIds.length ? translations.filters.selectedAccounts(data.accountIds.length) : translations.filters.allAccounts}
                         onPress={open}
                         style={({ pressed }) => [
                           styles.accountFilter,
                           {
-                            backgroundColor: accountIds.length ? palette.tint : palette.card,
-                            borderColor: accountIds.length ? palette.accent : palette.line,
+                            backgroundColor: data.accountIds.length ? palette.tint : palette.card,
+                            borderColor: data.accountIds.length ? palette.accent : palette.line,
                             opacity: pressed ? 0.75 : 1,
                           },
                         ]}
                       >
                         <AccountIcon iconKey="card" color={palette.accent} size={26} />
                       </Pressable>
-                      {accountIds.length > 0 && (
+                      {data.accountIds.length > 0 && (
                         <Pressable
                           accessibilityRole="button"
                           onPress={() => setAccountIds([])}
@@ -303,6 +321,10 @@ function AnalyticsScreen({ initialGroup }: { initialGroup?: number }) {
 
 const styles = StyleSheet.create({
   screen: { flex: 1 },
+  topBar: { minHeight: 56, borderBottomWidth: StyleSheet.hairlineWidth,
+    flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 16 },
+  screenTitle: { flex: 1, textAlign: 'center', fontSize: 18, fontWeight: '600' },
+  topBarSpacer: { width: 48 },
   content: { paddingHorizontal: 16, paddingTop: 12, paddingBottom: 20, gap: 8 },
   header: { gap: 3 },
   fixedTabs: { paddingHorizontal: 16, paddingTop: 12 },

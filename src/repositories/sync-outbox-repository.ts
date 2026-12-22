@@ -21,6 +21,11 @@ export type PendingSyncCommand = {
   attempts: number;
 };
 
+export function queuedEventTime(payloadJson: string) {
+  const { queueEventTime, queuedUpdateAt } = JSON.parse(payloadJson);
+  return queueEventTime === true ? { queueEventTime: true, queuedUpdateAt } : {};
+}
+
 /** Call inside the SAME exclusive transaction as the business-data change. */
 export async function enqueueSyncCommand(
   transaction: Pick<SQLiteDatabase, 'runAsync'>,
@@ -85,15 +90,18 @@ export async function queueSyncUpdate(
   );
 
   if (latest?.attempts === 0 && (latest.operation === 'CREATE' || latest.operation === 'UPDATE')) {
+    const previous = JSON.parse(latest.payloadJson);
+    const timed = previous.queueEventTime === true || 'queueEventTime' in payload;
+    const event = timed ? { queueEventTime: true, queuedUpdateAt: new Date().toISOString() } : {};
     await transaction.runAsync(
       `UPDATE sync_outbox SET payload_json = ?,
         created_at = CASE WHEN operation = 'UPDATE' THEN strftime('%Y-%m-%dT%H:%M:%fZ', 'now') ELSE created_at END
         WHERE command_id = ?`,
       JSON.stringify(latest.operation === 'CREATE' ? {
-        ...createFields, ...payload, creationEventTime: JSON.parse(latest.payloadJson).creationEventTime,
+        ...createFields, ...payload, ...event, creationEventTime: previous.creationEventTime,
       } : {
-        ...payload,
-        conflictBase: JSON.parse(latest.payloadJson).conflictBase,
+        ...payload, ...event,
+        conflictBase: previous.conflictBase,
       }),
       latest.commandId,
     );

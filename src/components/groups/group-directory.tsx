@@ -1,3 +1,4 @@
+import { useOffline } from '@/hooks/use-offline';
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type PropsWithChildren } from 'react';
 import { getGroupOrder, groupMembers, listGroupInvitations, listGroups, type Group, type GroupInvitation, type GroupMember, type GroupOrder } from '@/api/api-groups';
 import { useBudgetAuth } from '@/components/budget-auth';
@@ -15,6 +16,7 @@ export function GroupDirectoryProvider({ children }: PropsWithChildren) {
 }
 
 function DirectoryProvider({ children, userId }: PropsWithChildren<{ userId?: string }>) {
+  const offline = useOffline();
   const { withBudgetSession } = useBudgetAuth();
   const [directory, setDirectory] = useState(empty);
   const [loading, setLoading] = useState(false);
@@ -23,7 +25,7 @@ function DirectoryProvider({ children, userId }: PropsWithChildren<{ userId?: st
 
   const inFlight = useRef<Promise<void> | null>(null);
   const refresh = useCallback(() => {
-    if (!userId) return Promise.resolve();
+    if (offline || !userId) return Promise.resolve();
     if (inFlight.current) return inFlight.current;
 
     const current = ++generation.current;
@@ -43,10 +45,10 @@ function DirectoryProvider({ children, userId }: PropsWithChildren<{ userId?: st
     });
     inFlight.current = request;
     return request;
-  }, [userId, withBudgetSession]);
+  }, [offline, userId, withBudgetSession]);
 
   const refreshInvitations = useCallback(async () => {
-    if (!userId) return;
+    if (offline || !userId) return;
     try {
       await withBudgetSession(userId, async () => {
         const invitations = await listGroupInvitations();
@@ -55,7 +57,7 @@ function DirectoryProvider({ children, userId }: PropsWithChildren<{ userId?: st
     } catch {
       // The last known invitation count stays visible until the next successful refresh.
     }
-  }, [userId, withBudgetSession]);
+  }, [offline, userId, withBudgetSession]);
   const removeInvitation = (id: number) => setDirectory((current) => ({
     ...current, invitations: current.invitations.filter((invitation) => invitation.id !== id),
   }));

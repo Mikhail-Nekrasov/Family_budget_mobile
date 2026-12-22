@@ -1,3 +1,4 @@
+import { useOffline } from '@/hooks/use-offline';
 import { useBudgetSyncStatus } from '@/hooks/use-budget-download-revision';
 import { useSQLiteContext } from 'expo-sqlite';
 import { FormScreen } from '@/components/form-screen';
@@ -39,6 +40,7 @@ export default function NewGroupScreen() {
   const { waitForRefresh } = useGroupDirectory();
   const { user, needsSignIn, withBudgetSession } = useBudgetAuth();
   const { refresh: refreshBudget } = useBudgetSyncStatus();
+  const offline = useOffline();
   const { translations, locale } = useLanguage();
   const labels = translations.groups;
   const colors = useThemeColors();
@@ -156,7 +158,8 @@ export default function NewGroupScreen() {
   const muted = { color: colors.textSecondary, opacity: 0.75 };
 
   function formatDate(value?: string) {
-    const date = value ? new Date(value) : undefined;
+    // Older servers omit the UTC offset on these two audit timestamps.
+    const date = value ? new Date(/(?:Z|[+-]\d{2}:\d{2})$/i.test(value) ? value : `${value}Z`) : undefined;
     return date && Number.isFinite(date.getTime())
       ? new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short' }).format(date)
       : '—';
@@ -220,9 +223,9 @@ export default function NewGroupScreen() {
         <View style={[styles.actions, { marginBottom: -Math.min(24, bottom) }]}>
           {canEdit && <AppButton title={saving ? translations.common.saving : translations.common.save}
             nativeGlass variant="primary" rightIcon="check" loading={saving}
-            disabled={!ready || !name.trim() || !user || needsSignIn} onPress={() => { void save(); }} />}
+            disabled={offline || !ready || !name.trim() || !user || needsSignIn} onPress={() => { void save(); }} />}
           {ready && editId !== undefined && <>
-            <AppButton title={labels.leave} nativeGlass variant="danger" disabled={saving} onPress={() => isOwner
+            <AppButton title={labels.leave} nativeGlass variant="danger" disabled={offline || saving} onPress={() => isOwner
               ? router.push({ pathname: '/groups/assign-owner', params: { groupId: String(editId), name } })
               : confirmLeave()} />
           </>}

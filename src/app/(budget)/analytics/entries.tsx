@@ -115,7 +115,7 @@ function CategoryEntries({ categoryId, period, type, accountIds, selection }: { 
                 currencySymbol={symbol}
                 income={income}
                 accessibilityLabel={translations.entries.openEntry(item.title)}
-                onPress={data.personalIds.has(item.syncId) || item.sharedScope ? () => {
+                onPress={data.personalIds.has(item.syncId) || item.sharedScope || item.retained ? () => {
                   setSharedEntry(item.sharedScope && { ...item.sharedScope, account });
                   setEditingEntry(item);
                 } : undefined}

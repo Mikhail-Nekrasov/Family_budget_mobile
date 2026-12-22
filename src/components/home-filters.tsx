@@ -107,7 +107,7 @@ export function HomeFilters({
             )}
           </View>
           {(accountIds.length > 0 || categoryIds.length > 0 || periodFilter?.active) && (
-            <Pressable accessibilityRole="button" style={styles.reset} onPress={() => { onAccountsChange([]); onCategoriesChange?.([]); periodFilter?.onReset(); }}>
+            <Pressable accessibilityRole="button" style={[styles.chip, styles.reset, { backgroundColor: palette.card, borderColor: palette.line }]} onPress={() => { onAccountsChange([]); onCategoriesChange?.([]); periodFilter?.onReset(); }}>
               <Text style={{ color: palette.accent }}>{translations.filters.resetFilters}</Text>
             </Pressable>
           )}
@@ -176,7 +176,7 @@ const styles = StyleSheet.create({
     paddingTop: 8
   },
   chip: { flex: 1, borderWidth: 1, borderRadius: 20, minHeight: 44, paddingHorizontal: 10, justifyContent: 'center', alignItems: 'center' },
-  reset: { minHeight: 44, justifyContent: 'center', alignSelf: 'flex-start' },
+  reset: { flex: 0, marginTop: 8 },
   filterScreen: { flex: 1, paddingHorizontal: 20, paddingTop: 16, paddingBottom: 8 },
   options: { marginVertical: 12 },
   bulkActions: { flexDirection: 'row', gap: 8, marginTop: 12 },

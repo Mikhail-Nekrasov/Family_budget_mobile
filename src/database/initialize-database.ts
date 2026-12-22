@@ -13,7 +13,7 @@ import type { SQLiteDatabase } from 'expo-sqlite';
 
 import { queueExistingLocalData } from './queue-existing-local-data';
 
-const DATABASE_VERSION = 30;
+const DATABASE_VERSION = 33;
 
 // The original account palette is needed for both color migrations.
 const LEGACY_ACCOUNT_ICON_COLOR_ROWS = [
@@ -629,6 +629,29 @@ export async function initializeDatabase(
           payload TEXT NOT NULL CHECK (json_valid(payload))
         );
       `);
+    }
+
+    if (currentVersion < 31) {
+      await database.execAsync(`
+        ALTER TABLE entries ADD COLUMN created_by_user_id INTEGER;
+        ALTER TABLE entries ADD COLUMN created_by_username TEXT;
+      `);
+    }
+
+    if (currentVersion < 32) {
+      await database.execAsync(`
+        CREATE TABLE external_transfers (
+          sync_id TEXT PRIMARY KEY,
+          account_sync_id TEXT NOT NULL REFERENCES accounts(sync_id) ON DELETE CASCADE,
+          delta_minor INTEGER NOT NULL,
+          date_time TEXT NOT NULL,
+          description TEXT
+        );
+      `);
+    }
+
+    if (currentVersion < 33) {
+      await database.execAsync('ALTER TABLE external_transfers ADD COLUMN participant_json TEXT');
     }
 
     await database.execAsync(

@@ -21,7 +21,7 @@ type Data = { entries: Entry[]; accounts: Account[]; categories: Category[]; cur
 const EMPTY: Data = { entries: [], accounts: [], categories: [], currency: 'EUR' };
 
 export function useAnalyticsEntries(type: EntryType | 'SUMMARY', period: EntryPeriod, categoryId?: string, accountIds?: readonly string[], selection?: SummarySelection) {
-  const { snapshots, includesPersonal, loading: groupLoading, failed: groupFailed, hasSelectedGroups, hasAvailableGroups, hideSourcesButton } = useGroupSummary(selection);
+  const { snapshots, includesPersonal, loading: groupLoading, failed: groupFailed, hasSelectedGroups, hasAvailableGroups, hideSourcesButton } = useGroupSummary(selection, true);
   const database = useSQLiteContext();
   const downloadRevision = useBudgetDataRevision();
   const queryKey = JSON.stringify([type, period]);

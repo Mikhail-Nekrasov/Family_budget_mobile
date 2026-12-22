@@ -1,3 +1,4 @@
+import { useOffline } from '@/hooks/use-offline';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { BulkAccountPermissions } from '@/components/groups/bulk-account-permissions';
 import { readGroupCache } from '@/services/group-snapshot-cache';
@@ -10,6 +11,7 @@ import { Pressable, ScrollView, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { sharedAccounts, type SharedAccount } from '@/api/api-groups';
+import { AppSwitch } from '@/components/app-switch';
 import { AppButton } from '@/components/app-button';
 import { AccountCardSurface } from '@/components/accounts/account-card';
 import { useBudgetAuth } from '@/components/budget-auth';
@@ -25,6 +27,8 @@ import type { Account } from '@/models/account';
 import { getAccounts, getArchivedAccounts } from '@/repositories/account-repository';
 import { bulkShareStorageKey, defaultBulkShareSettings, reconcileBulkShareSettings, type BulkShareSettings, type ShareSelection } from '@/services/personal-account-sharing';
 
+export const EMPTY_SHARE_SELECTION: ShareSelection = {};
+
 export function PersonalAccountsPicker({ groupId, writable, initial, onSaveDraft, onClose, onBusyChange }: {
   groupId?: number; writable: boolean; initial: ShareSelection;
   onSaveDraft: (value: ShareSelection) => void; onClose: () => void; onBusyChange: (value: boolean) => void;
@@ -35,10 +39,13 @@ export function PersonalAccountsPicker({ groupId, writable, initial, onSaveDraft
   const labels = translations.sharing;
   const { user, needsSignIn, withBudgetSession } = useBudgetAuth();
   const userId = needsSignIn ? undefined : user?.userId;
+  const offline = useOffline();
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [shares, setShares] = useState<SharedAccount[]>([]);
   const [ready, setReady] = useState(false);
   const [sharesReady, setSharesReady] = useState(groupId === undefined);
+  const [showArchived, setShowArchived] = useState(false);
+  const [sharedOnly, setSharedOnly] = useState(false);
   const [bulkVisible, setBulkVisible] = useState(false);
   const [error, setError] = useState<string>();
   const permissionBusy = useRef(false);
@@ -87,6 +94,35 @@ export function PersonalAccountsPicker({ groupId, writable, initial, onSaveDraft
     await AsyncStorage.setItem(key, JSON.stringify(reconcileBulkShareSettings(previous, states)));
   }
 
+  function isShared(account: Account) {
+    return groupId === undefined ? Object.hasOwn(initial, account.syncId)
+      : shares.some((share) => share.accountSyncId === account.syncId && share.active);
+  }
+
+  const visibleAccounts = sharedOnly ? accounts.filter((account) => !account.archivedAt && isShared(account)) : accounts;
+
+  function renderAccount(account: Account) {
+    const selected = isShared(account);
+    return (
+      <Pressable key={account.syncId} accessibilityRole="button"
+        accessibilityState={{ selected }} disabled={!sharesReady} onPress={() => setPermissionsAccount(account)}
+        style={({ pressed }) => [groupCardLayout, { opacity: pressed ? 0.75 : 1 }]}>
+        <AccountCardSurface />
+        <IconBadge kind="account" iconKey={account.iconKey} color={account.iconColor ?? colors.border} size={40} />
+        <View style={{ flex: 1 }}>
+          <Text style={{ color: colors.textPrimary, fontSize: 16 }}>{account.name}</Text>
+          {account.serverId === null && <Text style={{ color: colors.textSecondary }}>{labels.syncFirst}</Text>}
+          {account.archivedAt && <Text style={{ color: colors.textSecondary }}>{translations.accounts.accountArchived}</Text>}
+        </View>
+        <Text style={{ color: colors.textPrimary }}>
+          {formatMoney(account.balanceMinor, account.currencyCode, locale)}
+        </Text>
+        {sharesReady && <ActionIcon name={selected ? 'unlock' : 'lock'}
+          color={selected ? colors.accent : colors.textSecondary} size={22} />}
+      </Pressable>
+    );
+  }
+
   return (
     <ScreenBackground>
       <SafeAreaView edges={['left', 'right', 'bottom']} style={formStyles.screen}>
@@ -94,32 +130,20 @@ export function PersonalAccountsPicker({ groupId, writable, initial, onSaveDraft
         <ScrollView contentContainerStyle={{ padding: 20, gap: 8 }} showsVerticalScrollIndicator={false}>
           {error && <Text accessibilityRole="alert" style={{ color: colors.danger }}>{error}</Text>}
           {ready && accounts.length === 0 && <Text style={{ color: colors.textSecondary }}>{labels.empty}</Text>}
-          {accounts.map((account) => {
-            const share = shares.find((item) => item.accountSyncId === account.syncId);
-            const selected = groupId === undefined ? Object.hasOwn(initial, account.syncId) : share?.active === true;
-            return (
-              <Pressable key={account.syncId} accessibilityRole="button"
-                accessibilityState={{ selected }} disabled={!sharesReady} onPress={() => setPermissionsAccount(account)}
-                style={({ pressed }) => [groupCardLayout, { opacity: pressed ? 0.75 : 1 }]}>
-                <AccountCardSurface />
-                <IconBadge kind="account" iconKey={account.iconKey} color={account.iconColor ?? colors.border} size={40} />
-                <View style={{ flex: 1 }}>
-                  <Text style={{ color: colors.textPrimary, fontSize: 16 }}>{account.name}</Text>
-                  {account.serverId === null && <Text style={{ color: colors.textSecondary }}>{labels.syncFirst}</Text>}
-                  {account.archivedAt && <Text style={{ color: colors.textSecondary }}>{translations.accounts.accountArchived}</Text>}
-                </View>
-                <Text style={{ color: colors.textPrimary }}>
-                  {formatMoney(account.balanceMinor, account.currencyCode, locale)}
-                </Text>
-                {sharesReady && <ActionIcon name={selected ? 'unlock' : 'lock'}
-                  color={selected ? colors.accent : colors.textSecondary} size={22} />}
-              </Pressable>
-            );
-          })}
+          <AppSwitch formLabel label={labels.sharedAccountsOnly} value={sharedOnly}
+            onValueChange={setSharedOnly} />
+          {visibleAccounts.filter((account) => !account.archivedAt).map(renderAccount)}
+          {!sharedOnly && <AppSwitch formLabel label={labels.archivedAccounts} value={showArchived}
+            onValueChange={setShowArchived} />}
+          {!sharedOnly && showArchived && (visibleAccounts.some(({ archivedAt }) => archivedAt)
+            ? visibleAccounts.filter(({ archivedAt }) => archivedAt).map(renderAccount)
+            : <Text style={{ color: colors.textSecondary, textAlign: 'center', marginTop: 24, fontSize: 16 }}>
+                {translations.accounts.noArchivedAccounts}
+              </Text>)}
         </ScrollView>
         <View style={formStyles.actions}>
           <AppButton title={labels.openAllAccounts} nativeGlass rightIcon="unlock"
-            disabled={!ready || !sharesReady || !writable || !accounts.some((account) => !account.archivedAt && account.serverId != null)}
+            disabled={offline || !ready || !sharesReady || !writable || !accounts.some((account) => !account.archivedAt && account.serverId != null)}
             onPress={() => setBulkVisible(true)} />
           <AppButton title={translations.common.back} nativeGlass rightIcon="cancel" onPress={onClose} />
         </View>
@@ -137,6 +161,9 @@ export function PersonalAccountsPicker({ groupId, writable, initial, onSaveDraft
           {permissionsAccount && <AccountPermissionsScreen groupId={groupId}
             accountId={permissionsAccount.serverId ?? undefined} accountName={permissionsAccount.name}
             personalAccount={permissionsAccount}
+            onRestored={(restored) => {
+              setAccounts((current) => current.map((account) => account.syncId === restored.syncId ? restored : account));
+            }}
             share={shares.find((item) => item.accountSyncId === permissionsAccount.syncId)}
             draft={initial[permissionsAccount.syncId]}
             writable={writable}

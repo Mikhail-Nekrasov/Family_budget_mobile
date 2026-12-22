@@ -81,6 +81,7 @@ export function RateFilters({
                 <View style={styles.actions}>
                   <AppButton
                     title={translations.common.select}
+                    variant="primary"
                     keepTitleCentered
                     rightIcon="check"
                     nativeGlass

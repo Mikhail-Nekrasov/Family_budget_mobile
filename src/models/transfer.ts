@@ -1,5 +1,9 @@
 export type TransferHistoryItem = {
   syncId: string;
+  serverVersion?: number | null;
+  retained?: import('./retained').Retained;
+  groupScope?: { groupId: number; entryId?: number; version: number };
+  participant?: { canEdit: boolean; sourceId: number; targetId: number };
   authorId?: number | null;
   authorName?: string | null;
   disclosedDirection?: 'OUTGOING' | 'INCOMING';

@@ -1,3 +1,4 @@
+import { useOffline } from '@/hooks/use-offline';
 import { useRouter } from 'expo-router';
 import { Drawer, DrawerContent, useDrawerStatus, type DrawerContentComponentProps } from 'expo-router/drawer';
 import { useEffect } from 'react';
@@ -10,14 +11,16 @@ import { useLanguage } from '@/hooks/use-language';
 
 function BudgetDrawerContent(props: DrawerContentComponentProps) {
   const drawerStatus = useDrawerStatus();
+  const offline = useOffline();
   const { refresh } = useGroupDirectory();
   useEffect(() => {
-    if (drawerStatus === 'open') void refresh();
-  }, [drawerStatus, refresh]);
+    if (drawerStatus === 'open' && !offline) void refresh();
+  }, [drawerStatus, offline, refresh]);
   return <DrawerContent {...props} />;
 }
 
 export default function BudgetDrawerLayout() {
+  const offline = useOffline();
   const router = useRouter();
   const colorScheme = useColorScheme();
   const { translations } = useLanguage();
@@ -97,10 +100,11 @@ export default function BudgetDrawerLayout() {
 
       <Drawer.Screen
         name="groups"
+        listeners={{ drawerItemPress: (event) => { if (offline) event.preventDefault(); } }}
         options={{
           popToTopOnBlur: true,
           drawerLabel: ({ color }) => (
-            <View style={{ flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+            <View style={{ flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', opacity: offline ? 0.45 : 1 }}>
               <Text style={{ color, fontSize: 18, fontWeight: '500' }}>{translations.groups.title}</Text>
               {invitations.length > 0 && (
                 <View style={styles.invitationStatus}>
@@ -117,7 +121,7 @@ export default function BudgetDrawerLayout() {
               )}
             </View>
           ),
-          drawerIcon: ({ color }) => <DrawerIcon name="groups" color={color} />,
+          drawerIcon: ({ color }) => <View style={{ opacity: offline ? 0.45 : 1 }}><DrawerIcon name="groups" color={color} /></View>,
           title: translations.groups.title,
           headerShown: false,
         }}

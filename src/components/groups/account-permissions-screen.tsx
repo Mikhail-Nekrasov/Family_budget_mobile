@@ -1,3 +1,7 @@
+import { useOffline } from '@/hooks/use-offline';
+import { useSQLiteContext } from 'expo-sqlite';
+import { restoreAccount } from '@/repositories/account-repository';
+import { playCompletionFeedback } from '@/utils/haptic-feedback';
 import { useBudgetSyncStatus } from '@/hooks/use-budget-download-revision';
 import { OperationPermissionsTable } from '@/components/groups/operation-permissions-table';
 import type { ShareSelection } from '@/services/personal-account-sharing';
@@ -20,14 +24,17 @@ import { useLanguage } from '@/hooks/use-language';
 import { useThemeColors } from '@/hooks/use-theme-colors';
 
 export function AccountPermissionsScreen({ groupId, accountId, accountName, includeCurrentUser = false, onClose, onBusyChange,
-  personalAccount, share, draft, writable = true, onSavedOptions }: {
+  personalAccount, share, draft, writable = true, onSavedOptions, onRestored }: {
   groupId?: number; accountId?: number; accountName: string; includeCurrentUser?: boolean;
   personalAccount?: Account; share?: SharedAccount; draft?: ShareSelection[string]; writable?: boolean;
+  onRestored?: (account: Account) => void;
   onSavedOptions?: (choice?: ShareSelection[string], updated?: SharedAccount) => void;
   onClose: () => void; onBusyChange: (value: boolean) => void;
 }) {
+  const db = useSQLiteContext();
   const { user, needsSignIn, withBudgetSession } = useBudgetAuth();
   const userId = needsSignIn ? undefined : user?.userId;
+  const offline = useOffline();
   const { locale, translations } = useLanguage();
   const colors = useThemeColors();
   const [mode, setMode] = useState<Group['mode']>();
@@ -37,7 +44,8 @@ export function AccountPermissionsScreen({ groupId, accountId, accountName, incl
   const { refresh } = useBudgetSyncStatus();
   const actualShare = useRef(share);
   const [initiallyShared] = useState(share?.active === true);
-  const [granted, setGranted] = useState(share?.active === true || draft !== undefined);
+  const accessGranted = share?.accessGranted ?? share?.active ?? false;
+  const [granted, setGranted] = useState(accessGranted || draft !== undefined);
   const [draftHistory, setDraftHistory] = useState(draft?.revealHistory ?? (share?.active && share.revealedAllInCurrentPeriod) ?? false);
   const [draftBalance, setDraftBalance] = useState(draft?.showBalance ?? share?.showBalance ?? true);
   const [ready, setReady] = useState(groupId === undefined);
@@ -45,6 +53,7 @@ export function AccountPermissionsScreen({ groupId, accountId, accountName, incl
   const commands = useRef(new Map<string, string>());
   const [error, setError] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [restoring, setRestoring] = useState(false);
   const pending = useRef(false);
 
   useEffect(() => {
@@ -82,7 +91,7 @@ export function AccountPermissionsScreen({ groupId, accountId, accountName, incl
           const previous = actualShare.current;
           if (personalAccount) {
             if (!granted) {
-              if (previous?.active) {
+              if (previous && (previous.accessGranted ?? previous.active)) {
                 const key = `close:${previous.id}`;
                 const command = commands.current.get(key) ?? randomUUID();
                 commands.current.set(key, command);
@@ -90,6 +99,7 @@ export function AccountPermissionsScreen({ groupId, accountId, accountName, incl
               }
               return;
             }
+            if (previous?.accessGranted && !previous.active) return;
             if (!previous?.active || (draftHistory && !previous.revealedAllInCurrentPeriod)) {
               const key = JSON.stringify([previous?.version, draftHistory, draftBalance]);
               const command = commands.current.get(key) ?? randomUUID();
@@ -124,8 +134,30 @@ export function AccountPermissionsScreen({ groupId, accountId, accountName, incl
     }
   }
 
+  async function restore() {
+    if (!personalAccount?.archivedAt || !onRestored || pending.current) return;
+    pending.current = true;
+    setBusy(true);
+    setRestoring(true);
+    onBusyChange(true);
+    try {
+      await restoreAccount(db, personalAccount.syncId);
+      onRestored({ ...personalAccount, archivedAt: null });
+    } catch {
+      Alert.alert(translations.common.error, translations.accounts.accountActionError);
+      return;
+    } finally {
+      pending.current = false;
+      setBusy(false);
+      setRestoring(false);
+      onBusyChange(false);
+    }
+    playCompletionFeedback();
+    onClose();
+  }
+
   function confirmSave() {
-    if (personalAccount && actualShare.current?.active && !granted) {
+    if (personalAccount && (actualShare.current?.accessGranted ?? actualShare.current?.active) && !granted) {
       Alert.alert(translations.sharing.confirmRevoke, translations.sharing.closeWarning, [
         { text: translations.common.cancel, style: 'cancel' },
         { text: translations.common.confirmAction, style: 'destructive', onPress: () => { void save(); } },
@@ -166,17 +198,17 @@ export function AccountPermissionsScreen({ groupId, accountId, accountName, incl
             </View>
             <View style={surface}>
               <AppSwitch formLabel label={labels.allowGroupAccountAccess} value={granted}
-                disabled={busy || !ready || (!canOpen && !share?.active)}
+                disabled={offline || busy || !ready || (!canOpen && !accessGranted)}
                 onValueChange={setGranted} />
             </View>
             <View style={surface}>
               <AppSwitch formLabel label={labels.showBalance} value={draftBalance}
-                disabled={busy || !granted || (share?.active === true && mode !== 'ACTIVE' && !draftBalance)}
+                disabled={offline || busy || !granted || !canOpen || (share?.active === true && mode !== 'ACTIVE' && !draftBalance)}
                 onValueChange={setDraftBalance} />
             </View>
             <View style={surface}>
               <AppSwitch formLabel label={labels.history} value={draftHistory}
-                disabled={busy || !granted || !canOpen || (share?.active === true && share.revealedAllInCurrentPeriod)}
+                disabled={offline || busy || !granted || !canOpen || (share?.active === true && share.revealedAllInCurrentPeriod)}
                 onValueChange={toggleHistory} />
             </View>
           </>}
@@ -184,13 +216,17 @@ export function AccountPermissionsScreen({ groupId, accountId, accountName, incl
           {(granted || !personalAccount) && groupId !== undefined && (
             <OperationPermissionsTable ready={ready} permissions={permissions}
               members={members.filter((member) => includeCurrentUser || String(member.userId) !== userId)}
-              disabled={(rights, field) => busy || mode === 'ARCHIVED' || (mode !== 'ACTIVE' && !rights[field])}
+              disabled={(rights, field) => offline || busy || personalAccount?.archivedAt != null || mode === 'ARCHIVED' || (mode !== 'ACTIVE' && !rights[field])}
               onChange={change} />
           )}
         </ScrollView>
         <View style={formStyles.actions}>
           <AppButton title={translations.common.save} nativeGlass variant="primary" rightIcon="check"
-            disabled={busy || !ready} loading={busy} onPress={confirmSave} />
+            disabled={offline || busy || !ready} loading={busy && !restoring} onPress={confirmSave} />
+          {!!personalAccount?.archivedAt && onRestored && (
+            <AppButton title={translations.accounts.restoreAccount} nativeGlass rightIcon="restore"
+              disabled={offline || busy} loading={restoring} onPress={() => { void restore(); }} />
+          )}
           <AppButton title={translations.common.cancel} nativeGlass rightIcon="cancel" disabled={busy} onPress={onClose} />
         </View>
       </SafeAreaView>

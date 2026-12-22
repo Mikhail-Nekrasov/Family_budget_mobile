@@ -34,7 +34,7 @@ const { createEntry, updateEntry, deleteEntry, getEntryBySyncId, resolveEntrySyn
 const { claimNextSyncCommand } = await import('../src/repositories/sync-outbox-repository.ts');
 const { uploadBudgetChanges } = await import('../src/services/upload-budget-changes.ts');
 const { downloadProfileBudgetChanges } = await import('../src/services/initialize-profile-budget.ts');
-const { createTransfer, updateTransfer } = await import('../src/repositories/transfer-repository.ts');
+const { createTransfer, updateTransfer, getTransferHistory } = await import('../src/repositories/transfer-repository.ts');
 const { resolveBudgetEntityConflict } = await import('../src/services/budget-entity-conflict.ts');
 const { listSyncConflicts } = await import('../src/services/pending-sync-conflicts.ts');
 
@@ -114,6 +114,66 @@ async function createFixture(t, filename = ':memory:') {
   };
 }
 
+test('syncs a one-sided group transfer and backfills an existing expense author', async (t) => {
+  const { database, sqlite, account, first, remote } = await createFixture(t);
+  const transferId = randomUUID();
+  const otherAccount = randomUUID();
+  const items = [
+    { entityType: 'ACCOUNT', data: {
+      id: 8, syncId: account.syncId, version: 1, name: account.name, description: null,
+      currencyCode: 'EUR', iconKey: 'cash', archivedAt: null, shared: false, amount: 55,
+    } },
+    { entityType: 'ENTRY', data: {
+      ...remote, title: first.title, amount: 25, version: 0,
+      createdByUserId: 42, createdByUsername: 'group-member',
+    } },
+    { entityType: 'TRANSFER', data: {
+      id: 10, syncId: transferId, version: 1, dateTime: first.dateTime, description: null,
+      fromAccountOwned: true, toAccountOwned: false, fromAccountSyncId: account.syncId,
+      toAccountSyncId: null, amount: 10, targetAmount: null, readOnly: true, crossBudget: true,
+      participant: {
+        groupId: 4, canEdit: true,
+        source: { id: 8, syncId: account.syncId, name: 'Cash', owner: 'sender', icon: 'cash', color: null, currency: 'EUR', amount: 10 },
+        target: { id: 9, syncId: otherAccount, name: 'Bank', owner: 'receiver', icon: 'card', color: '#234567', currency: 'USD', amount: 12 },
+      },
+    } },
+  ];
+  const id = randomUUID();
+  sqlite.prepare('UPDATE sync_state SET initial_sync_complete = 1, download_cursor = ?').run(randomUUID());
+  globalThis.testEntryFetch = (url) => {
+    if (url.endsWith('/complete')) return new Response(null, { status: 204 });
+    if (url.endsWith('/sync/downloads')) return Response.json({ downloadId: id, itemCount: items.length, mode: 'DELTA' });
+    return Response.json({
+      downloadId: id, mode: 'DELTA', nextAfter: null, nextCursor: id,
+      items: items.map((item, index) => ({ ...item, position: index + 1, syncId: item.data.syncId, action: 'UPSERT' })),
+    });
+  };
+  await downloadProfileBudgetChanges(database, {});
+  assert.equal((await getEntryBySyncId(database, first.syncId)).createdByUsername, 'group-member');
+  assert.equal(sqlite.prepare('SELECT delta_minor FROM external_transfers WHERE sync_id = ?').get(transferId).delta_minor, -1000);
+  const savedAccount = await getAccountBySyncId(database, account.syncId);
+  assert.equal(savedAccount.balanceMinor, 5500);
+  assert.equal(savedAccount.openingBalanceMinor, 10000);
+  const [transfer] = await getTransferHistory(database, { accountSyncIds: [] });
+  assert.equal(transfer.toName, 'Bank (receiver)');
+  assert.equal(transfer.toIconColor, '#234567');
+  assert.equal(transfer.targetAmountMinor, 1200);
+  assert.deepEqual(transfer.participant, { canEdit: true, sourceId: 8, targetId: 9 });
+});
+
+test('queues a personal expense with its original event time across offline edits and retries', async (t) => {
+  const { database, sqlite, input } = await createFixture(t);
+  const entry = await createEntry(database, { ...input, title: 'Offline expense', type: 'EXPENSE', timedSync: true });
+  const row = sqlite.prepare("SELECT json_extract(payload_json, '$.creationEventTime') AS createdAt FROM sync_outbox WHERE entity_sync_id = ?").get(entry.syncId);
+  await updateEntry(database, entry.syncId, { ...input, title: 'Edited offline', timedSync: true });
+  const first = await claimNextSyncCommand(database, 'Europe/Helsinki');
+  const retry = await claimNextSyncCommand(database, 'America/New_York');
+  assert.match(first.request.path, /\/api\/sync\/timed\/entries\//);
+  assert.deepEqual(retry.request, first.request);
+  assert.deepEqual(JSON.parse(first.request.body).eventTime, { occurredAt: row.createdAt, createdAt: row.createdAt });
+  assert.equal(JSON.parse(first.request.body).mutation.title, 'Edited offline');
+});
+
 async function readConflict(database) {
   assert.equal(await uploadBudgetChanges(database, {}, () => true), 'complete');
   const conflicts = await listSyncConflicts(database);
@@ -147,6 +207,12 @@ test('new entries offer only foreign accounts with creation rights in active gro
   ] };
   assert.deepEqual(listWritableSharedEntryAccounts(cache, '1', 'EXPENSE').map(({ account }) => account.id), [1]);
   assert.deepEqual(listWritableSharedEntryAccounts(cache, '1', 'INCOME'), []);
+  cache.groups.push(group(13, 'ACTIVE', [account(6)]));
+  cache.groups[2].options[6].unconfirmed = true;
+  const destinations = listWritableSharedEntryAccounts(cache, '1', 'EXPENSE', false);
+  assert.deepEqual(destinations.map(({ account }) => account.id), [1, 2, 6]);
+  assert.equal(destinations[2].unconfirmed, true);
+  assert.deepEqual(listWritableSharedEntryAccounts(cache, '1', 'EXPENSE').map(({ account }) => account.id), [1, 6]);
 });
 
 test('group cache keeps a reachable membership offline and purges removed memberships after refresh', async (t) => {

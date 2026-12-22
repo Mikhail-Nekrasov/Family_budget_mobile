@@ -3,7 +3,7 @@ import type { SQLiteDatabase } from 'expo-sqlite';
 
 import { ApiError } from '@/api/api-error';
 import { applyTransferBalanceChanges } from '@/repositories/transfer-repository';
-import { enqueueSyncCommand, type PendingSyncCommand } from '@/repositories/sync-outbox-repository';
+import { enqueueSyncCommand, queuedEventTime, type PendingSyncCommand } from '@/repositories/sync-outbox-repository';
 import { applyServerConflictEntity, readServerConflictBudget } from '@/services/initialize-profile-budget';
 
 const tables = { ACCOUNT: 'accounts', CATEGORY: 'categories', TRANSFER: 'transfers' } as const;
@@ -103,6 +103,7 @@ export async function readBudgetEntityConflict(
     categories: category ? new Map([[category.syncId, category]]) : new Map(),
     entries: [],
     transfers: transfer ? [transfer] : [],
+    externalTransfers: [],
   };
   return {
     entity, command, local, server, version: remote?.version ?? null, budget: comparisonBudget, reason: error.message, localAccountNames, linkedLocally,
@@ -201,7 +202,7 @@ export async function resolveBudgetEntityConflict(
         `UPDATE ${tables[entity]} SET ${fields.map((field) => `${field} = ?`).join(', ')} WHERE sync_id = ?`,
         ...fields.map((field) => merged[field]), id,
       );
-      const payload = { ...createPayload(entity, id, merged), conflictBase: { ...conflict.server, version } };
+      const payload = { ...createPayload(entity, id, merged), ...queuedEventTime(command.payloadJson), conflictBase: { ...conflict.server, version } };
       await transaction.runAsync(
         `UPDATE sync_outbox SET command_id = ?, payload_json = ?, expected_server_version = ?, attempts = 0,
           request_json = NULL, conflict_json = NULL WHERE command_id = ?`,
@@ -227,7 +228,7 @@ export async function resolveBudgetEntityConflict(
         await transaction.runAsync('DELETE FROM sync_outbox WHERE entity_type = ? AND entity_sync_id = ?', entity, id);
         await enqueueSyncCommand(transaction, {
           entityType: entity, entitySyncId: replacementId, operation: 'CREATE',
-          payload: createPayload(entity, replacementId, local), expectedServerVersion: null,
+          payload: { ...createPayload(entity, replacementId, local), ...queuedEventTime(command.payloadJson) }, expectedServerVersion: null,
         });
         if (entity === 'ACCOUNT' && local.archived_at) {
           await enqueueSyncCommand(transaction, {

@@ -1,3 +1,5 @@
+import { isDeletedUser } from '@/utils/deleted-user';
+import { useBudgetAuth } from '@/components/budget-auth';
 import { OperationAuthorBadge } from '@/components/groups/operation-author-badge';
 import { useThemeColors } from '@/hooks/use-theme-colors';
 import {
@@ -19,9 +21,10 @@ type AccountSelectProps = {
   accounts: readonly Account[];
   value: string | null;
   label?: string;
+  selectedAccount?: Account;
   onChange: (syncId: string) => void;
   disabled?: boolean;
-  showBalance?: boolean;
+  disabledAccountIds?: ReadonlySet<string>;
   expanded: boolean;
   onExpandedChange: (expanded: boolean) => void;
   onTouchInside: () => void;
@@ -31,17 +34,19 @@ export function AccountSelect({
   accounts,
   value,
   label,
+  selectedAccount: selected,
   onChange,
   disabled = false,
-  showBalance = true,
+  disabledAccountIds,
   expanded,
   onExpandedChange,
   onTouchInside,
 }: AccountSelectProps) {
   const { translations, locale } = useLanguage();
   const colors = useThemeColors();
+  const { user } = useBudgetAuth();
 
-  const selectedAccount = accounts.find(
+  const selectedAccount = selected ?? accounts.find(
     (account) => account.syncId === value,
   );
 
@@ -55,7 +60,8 @@ export function AccountSelect({
   }
 
   function accountName(account: Account) {
-    return account.ownerUsername ? `${account.name} (${account.ownerUsername})` : account.name;
+    if (isDeletedUser(account.ownerUsername)) return account.name;
+    return account.ownerUsername && String(account.ownerId) !== user?.userId ? `${account.name} (${account.ownerUsername})` : account.name;
   }
 
   function accountIcon(account: Account) {
@@ -98,7 +104,7 @@ export function AccountSelect({
           },
         ]}
       >
-        {showBalance && selectedAccount && accountIcon(selectedAccount)}
+        {selectedAccount && accountIcon(selectedAccount)}
 
         <Text
           numberOfLines={1}
@@ -147,6 +153,7 @@ export function AccountSelect({
         >
           {accounts.map((account) => {
             const selected = account.syncId === value;
+            const unavailable = disabledAccountIds?.has(account.syncId) ?? false;
 
             return (
               <Pressable
@@ -155,7 +162,8 @@ export function AccountSelect({
                 accessibilityLabel={
                   `${accountName(account)}, ${account.currencyCode}`
                 }
-                accessibilityState={{ checked: selected }}
+                accessibilityState={{ checked: selected, disabled: unavailable }}
+                disabled={unavailable}
                 onPress={() => selectAccount(account.syncId)}
                 style={({ pressed }) => [
                   styles.option,
@@ -163,7 +171,7 @@ export function AccountSelect({
                     backgroundColor: selected
                       ? colors.selectedBackground
                       : 'transparent',
-                    opacity: pressed ? 0.75 : 1,
+                    opacity: unavailable ? 0.45 : pressed ? 0.75 : 1,
                   },
                 ]}
               >

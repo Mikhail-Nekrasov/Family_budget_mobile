@@ -1,9 +1,14 @@
+import { useOffline } from '@/hooks/use-offline';
 import { useLocalSearchParams, usePreventRemove, useRouter } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
 import { Alert, Pressable, ScrollView, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { assignOwnerAndLeave, listOwnershipCandidates, type OwnershipCandidate } from '@/api/api-groups';
+import { ApiError } from '@/api/api-error';
+import { useSQLiteContext } from 'expo-sqlite';
+import { publishBudgetMutation } from '@/database/budget-mutation';
+import { cacheGroupMode } from '@/services/group-snapshot-cache';
+import { archiveGroup, deleteGroup, getGroupExitOptions, assignOwnerAndLeave, listOwnershipCandidates, type OwnershipCandidate } from '@/api/api-groups';
 import { AccountCardSurface } from '@/components/accounts/account-card';
 import { AppButton } from '@/components/app-button';
 import { useBudgetAuth } from '@/components/budget-auth';
@@ -15,13 +20,23 @@ import { useLanguage } from '@/hooks/use-language';
 import { useThemeColors } from '@/hooks/use-theme-colors';
 
 export default function AssignGroupOwnerScreen() {
+  return <AssignOwnerForm fromAccount={false} />;
+}
+
+export function AssignOwnerForm({ fromAccount }: { fromAccount: boolean }) {
   const { groupId, name } = useLocalSearchParams<{ groupId: string; name: string }>();
   const router = useRouter();
   const { user, needsSignIn, withBudgetSession } = useBudgetAuth();
   const userId = needsSignIn ? undefined : user?.userId;
+  const offline = useOffline();
   const { translations } = useLanguage();
   const colors = useThemeColors();
   const labels = translations.groups;
+  const database = useSQLiteContext();
+  const [canDelete, setCanDelete] = useState<boolean>();
+  const [loaded, setLoaded] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  const [finishing, setFinishing] = useState(false);
   const [members, setMembers] = useState<OwnershipCandidate[]>([]);
   const [selected, setSelected] = useState<number>();
   const [busy, setBusy] = useState(false);
@@ -32,17 +47,68 @@ export default function AssignGroupOwnerScreen() {
   usePreventRemove(busy, () => {});
 
   useEffect(() => {
-    if (left && !busy) router.dismissTo('/groups');
-  }, [busy, left, router]);
+    if (left && !busy) router.dismissTo(fromAccount ? '/settings/account' : '/groups');
+  }, [busy, fromAccount, left, router]);
 
   useEffect(() => {
-    if (!userId) return;
+    if (!userId || offline || loaded) return;
     let active = true;
-    void withBudgetSession(userId, () => listOwnershipCandidates(Number(groupId)))
-      .then((rows) => { if (active) setMembers(rows); })
+    void withBudgetSession(userId, async () => fromAccount
+      ? getGroupExitOptions(Number(groupId))
+      : { candidates: await listOwnershipCandidates(Number(groupId)), canDelete: undefined })
+      .then((options) => {
+        if (!active) return;
+        setMembers(options.candidates);
+        setCanDelete(options.canDelete);
+        setLoaded(true);
+        setFailed(false);
+      })
       .catch(() => { if (active) setFailed(true); });
     return () => { active = false; };
-  }, [groupId, userId, withBudgetSession]);
+  }, [groupId, userId, withBudgetSession, fromAccount, attempt, offline, loaded]);
+
+  async function finishGroup(remove: boolean) {
+    if (!userId || offline || pending.current || !fromAccount || canDelete !== remove) return;
+    pending.current = true;
+    setBusy(true);
+    setFinishing(true);
+    const id = Number(groupId);
+    try {
+      const group = await withBudgetSession(userId, async (headers) => {
+        if (!remove) return archiveGroup(id, true, headers);
+        await deleteGroup(id, headers);
+        return null;
+      });
+      try {
+        if (group) await cacheGroupMode(database, group);
+        else await database.runAsync(`UPDATE group_snapshot_cache SET payload=json_remove(payload,
+          '$.groups[' || j.key || ']')
+          FROM (SELECT key FROM group_snapshot_cache, json_each(payload,'$.groups')
+            WHERE json_extract(value,'$.source.group.id')=?) j WHERE id=1`, id);
+        publishBudgetMutation(database);
+      } catch (error) {
+        console.warn('Failed to update group cache after group exit', error);
+      }
+      setLeft(true);
+    } catch (error) {
+      const history = remove && error instanceof ApiError && error.status === 409;
+      if (history) setCanDelete(false);
+      Alert.alert(remove ? labels.delete : labels.archive,
+        history ? labels.deleteHistory : remove ? labels.deleteError : labels.archiveError);
+    } finally {
+      pending.current = false;
+      setFinishing(false);
+      setBusy(false);
+    }
+  }
+
+  function confirmGroupAction(remove: boolean) {
+    Alert.alert(remove ? labels.deleteConfirmation : labels.confirmArchive,
+      remove ? undefined : labels.archiveConfirmation, [
+        { text: translations.common.cancel, style: 'cancel' },
+        { text: translations.common.confirmAction, style: 'destructive', onPress: () => void finishGroup(remove) },
+      ]);
+  }
 
   async function save() {
     if (!userId || selected === undefined || pending.current) return;
@@ -65,7 +131,12 @@ export default function AssignGroupOwnerScreen() {
       <SafeAreaView edges={['left', 'right', 'bottom']} style={formStyles.screen}>
         <FormHeader title={`${labels.leave} ${name}`} onBack={() => router.back()} disabled={busy} />
         <ScrollView contentContainerStyle={formStyles.content}>
-          <Text style={{ color: colors.textPrimary }}>{labels.ownerCannotLeave}</Text>
+          {loaded && <Text style={{ color: colors.textPrimary }}>
+            {members.length === 0 ? labels.noSuccessor : members.some(member => member.eligible)
+              ? labels.ownerCannotLeave : labels.premiumSuccessor}
+          </Text>}
+          {failed && !loaded && <AppButton nativeGlass title={translations.auth.retry} disabled={offline}
+            onPress={() => { setFailed(false); setAttempt(value => value + 1); }} />}
           {failed && <Text accessibilityRole="alert" style={{ color: colors.danger }}>{labels.leaveError}</Text>}
           {members.map((member) => (
             <Pressable key={member.userId} disabled={!member.eligible || busy} accessibilityRole="radio"
@@ -83,12 +154,17 @@ export default function AssignGroupOwnerScreen() {
           ))}
         </ScrollView>
         <View style={formStyles.actions}>
-          <AppButton title={labels.assignAndLeave} nativeGlass variant="primaryDanger" disabled={selected === undefined || busy}
-            loading={busy} onPress={() => Alert.alert(labels.assignAndLeaveConfirm, undefined, [
+          <AppButton title={labels.assignAndLeave} nativeGlass variant="primaryDanger" disabled={offline || selected === undefined || busy}
+            loading={busy && !finishing} onPress={() => Alert.alert(labels.assignAndLeaveConfirm, undefined, [
               { text: translations.common.cancel, style: 'cancel' },
               { text: translations.common.confirmAction, style: 'destructive', onPress: () => { void save(); } },
             ])} />
-          <AppButton title={translations.common.cancel} nativeGlass disabled={busy} onPress={() => router.back()} />
+          {fromAccount && canDelete !== undefined && (
+            <AppButton title={canDelete ? labels.delete : labels.archive} nativeGlass
+              variant={canDelete ? 'danger' : 'default'} rightIcon={canDelete ? 'delete' : 'archive'}
+              disabled={offline || busy} loading={finishing} onPress={() => confirmGroupAction(canDelete)} />
+          )}
+          <AppButton title={translations.common.cancel} rightIcon="cancel" nativeGlass disabled={busy} onPress={() => router.back()} />
         </View>
       </SafeAreaView>
     </ScreenBackground>

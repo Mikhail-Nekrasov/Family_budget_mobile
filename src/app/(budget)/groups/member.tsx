@@ -1,13 +1,17 @@
-import { useBudgetSyncStatus } from '@/hooks/use-budget-download-revision';
-import { AccountForm } from '@/components/accounts/account-form';
-import { importLocalSharedAccountDisplay, type SharedAccountDisplay } from '@/services/shared-account-display';
-import { formatMoney, getCurrencySymbol } from '@/utils/format-money';
+import { useOffline } from '@/hooks/use-offline';
+import { displayedAccount, SharedAccountDetails } from '@/components/accounts/shared-account-details';
+import { ApiError } from '@/api/api-error';
+import { clearMemberPreview, readMemberPreview, rememberMemberPreview, type MemberDetails } from '@/services/group-member-preview';
+import { useSQLiteContext } from 'expo-sqlite';
+import { readGroupCache } from '@/services/group-snapshot-cache';
+import { importLocalSharedAccountDisplay } from '@/services/shared-account-display';
+import { getCurrencySymbol } from '@/utils/format-money';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import { Alert, ScrollView, Text, View } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { getGroup, getMyOperationPermissions, type OperationPermissions, updateSharedAccountDisplay, groupMembers, removeGroupMember, sharedAccounts, type Group, type GroupMember, type SharedAccount } from '@/api/api-groups';
+import { getGroup, getMyOperationPermissions, type OperationPermissions, groupMembers, removeGroupMember, sharedAccounts, type SharedAccount } from '@/api/api-groups';
 import { AccountCard } from '@/components/accounts/account-card';
 import { AppButton } from '@/components/app-button';
 import { useBudgetAuth } from '@/components/budget-auth';
@@ -19,61 +23,9 @@ import { useGroupDirectory } from '@/components/groups/group-directory';
 import { ScreenBackground } from '@/components/screen-background';
 import { useLanguage } from '@/hooks/use-language';
 import { useThemeColors } from '@/hooks/use-theme-colors';
-import type { Account } from '@/models/account';
-import { currencyFractionDigits, parseAmountToMinor } from '@/utils/money';
-
-type MemberDetails = { group: Group; actor: GroupMember; member: GroupMember; shares: SharedAccount[] };
-
-function displayedAccount(share: SharedAccount): { account: Account; hidden: boolean } {
-  const balance = !share.balanceVisible || share.balance == null ? null
-    : parseAmountToMinor(String(share.balance), currencyFractionDigits(share.currencyCode));
-  return {
-    hidden: balance === null,
-    account: {
-      syncId: share.accountSyncId, serverId: share.accountId, serverVersion: null,
-      name: share.name, ownerId: share.ownerId, ownerUsername: share.ownerUsername, currencyCode: share.currencyCode, iconKey: share.iconKey ?? 'cash',
-      iconColor: share.color ?? null, archivedAt: share.display?.archivedAt ?? null, description: null, isHidden: share.display?.hidden ? 1 : 0,
-      balanceMinor: balance ?? 0, openingBalanceMinor: 0,
-    },
-  };
-}
-
-function SharedAccountDetails({ groupId, share, onClose, onDisplaySaved }: {
-  groupId: number; share: SharedAccount; onClose: () => void; onDisplaySaved: (display: SharedAccountDisplay) => void;
-}) {
-  const { locale, translations } = useLanguage();
-  const { user, needsSignIn, withBudgetSession } = useBudgetAuth();
-  const { refresh: refreshBudget } = useBudgetSyncStatus();
-  const userId = needsSignIn ? undefined : user?.userId;
-  const [{ account, hidden }] = useState(() => displayedAccount(share));
-
-  const [rights, setRights] = useState<OperationPermissions>();
-  useEffect(() => {
-    if (!userId || share.accountId == null) return;
-    let active = true;
-    const accountId = share.accountId;
-    void withBudgetSession(userId, () => getMyOperationPermissions(groupId, accountId))
-      .then((value) => { if (active) setRights(value); }).catch(() => undefined);
-    return () => { active = false; };
-  }, [groupId, share.accountId, userId, withBudgetSession]);
-
-  return (
-    <AccountForm account={account} onSaved={onClose} onCancel={onClose} sharedView={{
-      title: translations.sharing.viewAccount(share.name, share.ownerUsername),
-      permissions: rights,
-      balanceLabel: hidden ? `****** ${getCurrencySymbol(account.currencyCode)}` : formatMoney(account.balanceMinor, account.currencyCode, locale),
-      saveDisplay: async (hidden, archived) => {
-        if (!userId) throw new Error('Budget session is unavailable');
-        const updated = await withBudgetSession(userId, (headers) =>
-          updateSharedAccountDisplay(groupId, share.id, hidden, archived, headers));
-        onDisplaySaved(updated);
-        refreshBudget();
-      },
-    }} />
-  );
-}
 
 export default function GroupMemberScreen() {
+  const offline = useOffline();
   const params = useLocalSearchParams<{ groupId: string; memberId: string; name?: string }>();
   const groupId = Number(params.groupId);
   const memberId = Number(params.memberId);
@@ -85,29 +37,102 @@ export default function GroupMemberScreen() {
   const labels = translations.groups;
   const colors = useThemeColors();
   const { bottom } = useSafeAreaInsets();
-  const [data, setData] = useState<MemberDetails>();
+  const db = useSQLiteContext();
+  const [details, setData] = useState<MemberDetails | undefined>(() =>
+    userId ? readMemberPreview(db, userId, groupId, memberId) : undefined);
+  const data = details?.group.id === groupId && details.member.userId === memberId
+    && String(details.actor.userId) === userId ? details : undefined;
   const [error, setError] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [selected, setSelected] = useState<SharedAccount>();
+  const [selected, setSelected] = useState<{ share: SharedAccount; rights?: OperationPermissions }>();
+  const [opening, setOpening] = useState(false);
+  const rightsCache = useRef<Record<number, OperationPermissions>>({});
+  const mounted = useRef(false);
+
+  useFocusEffect(useCallback(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []));
+
+  async function openAccount(share: SharedAccount) {
+    if (!userId || share.accountId == null || opening) return;
+    const accountId = share.accountId;
+    setOpening(true);
+    try {
+      const cache = await readGroupCache(db).catch(() => undefined);
+      const cached = cache?.groups.find(({ source }) => source.group.id === groupId)?.options?.[share.id]?.permissions;
+      const rights = cached ?? rightsCache.current[share.id] ?? (offline ? undefined : await withBudgetSession(userId,
+        () => getMyOperationPermissions(groupId, accountId)));
+      if (mounted.current) {
+        if (rights) rightsCache.current[share.id] = rights;
+        setSelected({ share, rights });
+      }
+    } catch {
+      if (mounted.current) Alert.alert(share.name, labels.memberLoadError);
+    } finally {
+      setOpening(false);
+    }
+  }
   const pending = useRef(false);
 
   useFocusEffect(useCallback(() => {
-    if (!userId || !Number.isSafeInteger(groupId) || !Number.isSafeInteger(memberId)) return;
+    if (!userId || !Number.isSafeInteger(groupId) || !Number.isSafeInteger(memberId)) {
+      setData(undefined);
+      return;
+    }
     let active = true;
+    let refreshed = false;
+    setError(false);
+    void readGroupCache(db).then((cache) => {
+      if (!active || refreshed) return;
+      const item = cache?.groups.find(({ source }) => source.group.id === groupId);
+      const snapshot = item?.snapshot;
+      const actor = snapshot?.members?.find(({ userId: id }) => String(id) === userId);
+      const member = snapshot?.members?.find(({ userId: id }) => id === memberId);
+      if (!item || !snapshot || !actor || !member) return;
+      const shares = snapshot.shares.map(({ account }) => account).filter((share) => share.active && share.ownerId === memberId);
+      setData((current) => current?.group.id === groupId && current.member.userId === memberId
+        && String(current.actor.userId) === userId ? current : { group: item.source.group, actor, member, shares });
+    }).catch(() => undefined);
+
+    if (offline) return () => { active = false; };
     void waitForRefresh().then(() => withBudgetSession(userId, async (headers) => {
       const [group, members, allShares] = await Promise.all([getGroup(groupId), groupMembers(groupId), sharedAccounts(groupId)]);
       const actor = members.find((item) => String(item.userId) === userId);
       const member = members.find((item) => item.userId === memberId);
-      if (!actor || !member) throw new Error('Membership unavailable');
+      if (!actor || !member) {
+        if (active) {
+          refreshed = true;
+          clearMemberPreview(db, userId, groupId, memberId);
+          setData(undefined);
+          setError(true);
+        }
+        return;
+      }
       const shares = allShares.filter((share) => share.active && share.ownerId === memberId);
+      if (!active) return;
+      refreshed = true;
+      const details = { group, actor, member, shares };
+      rememberMemberPreview(db, details);
+      setData(details);
+
       const display = await importLocalSharedAccountDisplay(userId, [{ groupId, accounts: shares }], headers);
       if (active) {
-        setError(false);
-        setData({ group, actor, member, shares: shares.map((share) => ({ ...share, display: display.get(share.accountSyncId) })) });
+        const updated = { ...details, shares: shares.map((share) => ({ ...share, display: display.get(share.accountSyncId) })) };
+        rememberMemberPreview(db, updated);
+        setData(updated);
       }
-    })).catch(() => { if (active) setError(true); });
+    })).catch((failure: unknown) => {
+      if (!active) return;
+      if (failure instanceof ApiError && [401, 403, 404].includes(failure.status)) {
+        refreshed = true;
+        clearMemberPreview(db, userId, groupId, memberId);
+        setData(undefined);
+      }
+      setError(true);
+    });
     return () => { active = false; };
-  }, [groupId, memberId, userId, waitForRefresh, withBudgetSession]));
+  }, [db, groupId, memberId, offline, userId, waitForRefresh, withBudgetSession]));
 
   async function remove() {
     if (!userId || pending.current) return;
@@ -139,7 +164,7 @@ export default function GroupMemberScreen() {
     <ScreenBackground>
       <SafeAreaView edges={['left', 'right', 'bottom']} style={styles.screen}>
         <FormHeader title={data?.member.username ?? params.name ?? labels.member}
-          right={data && <Initials name={data.member.username} />}
+          right={(data || params.name) && <Initials name={data?.member.username ?? params.name ?? ''} />}
           onBack={() => router.back()} disabled={saving} />
         <ScrollView style={styles.screen} contentContainerStyle={styles.content}>
           {error && <Text accessibilityRole="alert" style={{ color: colors.danger }}>{labels.memberLoadError}</Text>}
@@ -153,18 +178,18 @@ export default function GroupMemberScreen() {
               const archived = account.archivedAt;
               const shown = archived ? { ...account, name: `${account.name} (${translations.accounts.accountArchived})` } : account;
               return <AccountCard key={share.id} account={shown} locale={locale}
-                balanceLabel={hidden ? `****** ${getCurrencySymbol(account.currencyCode)}` : undefined} onPress={() => setSelected(share)} />;
+                balanceLabel={hidden ? `****** ${getCurrencySymbol(account.currencyCode)}` : undefined} onPress={() => { void openAccount(share); }} />;
             })}
           </>}
         </ScrollView>
         {canRemove && <View style={[styles.actions, { marginBottom: -Math.min(24, bottom) }]}>
           <AppButton title={labels.removeMember} nativeGlass variant="danger" rightIcon="delete"
-            disabled={saving} onPress={confirmRemoval} />
+            disabled={offline || saving} onPress={confirmRemoval} />
         </View>}
         <FormScreen visible={selected !== undefined} onBack={() => setSelected(undefined)}>
-          {selected && <SharedAccountDetails groupId={groupId} share={selected} onClose={() => setSelected(undefined)}
+          {selected && <SharedAccountDetails groupId={groupId} share={selected.share} rights={selected.rights} onClose={() => setSelected(undefined)}
             onDisplaySaved={(display) => setData((current) => current && ({
-              ...current, shares: current.shares.map((share) => share.id === selected.id ? { ...share, display } : share),
+              ...current, shares: current.shares.map((share) => share.id === selected.share.id ? { ...share, display } : share),
             }))} />}
         </FormScreen>
       </SafeAreaView>

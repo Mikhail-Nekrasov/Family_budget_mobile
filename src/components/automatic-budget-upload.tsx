@@ -1,7 +1,7 @@
 import { syncGroupCache } from '@/services/group-snapshot-cache';
 import { listPreferenceConflicts, resolvePreferenceConflict, syncBudgetPreferences } from '@/services/budget-preferences';
 import { usePathname, useRouter } from 'expo-router';
-import { addNetworkStateListener, getNetworkStateAsync } from 'expo-network';
+import { getOffline, recheckNetwork, subscribeToNetwork } from '@/hooks/use-offline';
 import { useSQLiteContext } from 'expo-sqlite';
 import { useCallback, useEffect, useRef, useState, type PropsWithChildren } from 'react';
 import { Alert, AppState } from 'react-native';
@@ -25,11 +25,16 @@ export function AutomaticBudgetUpload({ children }: PropsWithChildren) {
   const router = useRouter();
   const pathname = usePathname();
   const { translations } = useLanguage();
+  const syncMessages = useRef(translations.synchronization.refreshMessages);
+  useEffect(() => { syncMessages.current = translations.synchronization.refreshMessages; }, [translations.synchronization.refreshMessages]);
   const notified = useRef(new Set<string>());
   const { user, needsSignIn, withBudgetSession } = useBudgetAuth();
   const userId = user?.userId;
   const wakeSync = useRef<(() => void) | null>(null);
   const refresh = useCallback(() => wakeSync.current?.(), []);
+  const manualRefresh = useRef<(() => Promise<void>) | null>(null);
+  const refreshFromServer = useCallback(async () => { await manualRefresh.current?.(); }, []);
+  const [checkingNetwork, setCheckingNetwork] = useState(false);
   const [pending, setPending] = useState<{ userId: string; conflicts: SyncConflict[] } | null>(null);
   const resolveSelection = useRef<((conflict: SyncConflict, choice: 'local' | 'server') => Promise<void>) | null>(null);
   const resolveConflict = useCallback(async (conflict: SyncConflict, choice: 'local' | 'server') => {
@@ -48,8 +53,9 @@ export function AutomaticBudgetUpload({ children }: PropsWithChildren) {
     const conflictUserId = userId;
     let active = true;
     let foreground = AppState.currentState == null || AppState.currentState === 'active';
-    let online = false;
-    let receivedNetworkEvent = false;
+    let online = !getOffline();
+    let checking = false;
+    let manuallyRequested = false;
     let resolving = false;
     let rejectedWithoutComparison = false;
     let stoppedPhase: BudgetSyncPhase | undefined;
@@ -80,11 +86,13 @@ export function AutomaticBudgetUpload({ children }: PropsWithChildren) {
       }
       if (!connected() || resolving) return 'complete';
       if (state === 'blocked') {
+        manuallyRequested = false;
         showPhase('legacy');
         return 'blocked';
       }
 
       stage = 'session';
+      if (manuallyRequested) showPhase('downloading');
       return withBudgetSession(userId, async (headers) => {
         if (!connected() || resolving) return 'complete';
         if (state === 'ready') {
@@ -122,12 +130,20 @@ export function AutomaticBudgetUpload({ children }: PropsWithChildren) {
           stage = 'reconcile';
           const hasConflicts = (await reloadConflicts()).length > 0;
           const afterDownload = await getBudgetUploadState(database);
+          manuallyRequested = false;
           showPhase(hasConflicts ? 'conflict' : afterDownload === 'idle' ? 'synced' : 'pending');
           return !hasConflicts && afterDownload === 'ready' ? 'more' : 'complete';
         }
         return 'complete';
       });
     }, (error) => {
+      const wasManual = manuallyRequested;
+      manuallyRequested = false;
+      if (wasManual && online && active && (error instanceof TypeError
+        || (error instanceof Error && error.message === 'Request timed out')
+        || (error instanceof ApiError && error.status >= 500))) {
+        Alert.alert(syncMessages.current.serverUnavailable);
+      }
       if (!online) {
         showPhase('offline');
         return true;
@@ -187,26 +203,50 @@ export function AutomaticBudgetUpload({ children }: PropsWithChildren) {
       }
     };
 
-    function updateNetwork(connected: boolean | undefined, reachable: boolean | undefined) {
-      online = connected !== false && reachable !== false;
-      if (!online) showPhase('offline');
-      else if (stoppedPhase) showPhase(stoppedPhase);
+    function updateNetwork() {
+      const wasOnline = online;
+      online = !getOffline();
+      if (!online) {
+        manuallyRequested = false;
+        showPhase('offline');
+      } else if (stoppedPhase) {
+        showPhase(stoppedPhase);
+      } else if (!wasOnline) {
+        showPhase('waiting');
+      }
       scheduler.setAvailable(foreground && online);
     }
 
-    const network = addNetworkStateListener((state) => {
-      receivedNetworkEvent = true;
-      updateNetwork(state.isConnected, state.isInternetReachable);
-    });
-    void getNetworkStateAsync().then((state) => {
-      if (!active || receivedNetworkEvent) return;
-      updateNetwork(state.isConnected, state.isInternetReachable);
-    }).catch(() => undefined);
+    const unsubscribeNetwork = subscribeToNetwork(updateNetwork);
+    updateNetwork();
 
     const app = AppState.addEventListener('change', (state) => {
       foreground = state === 'active';
       scheduler.setAvailable(foreground && online);
     });
+
+    manualRefresh.current = async () => {
+      if (!active || checking || manuallyRequested) return;
+      checking = true;
+      setCheckingNetwork(true);
+      try {
+        const offline = await recheckNetwork();
+        if (!active) return;
+        if (offline) {
+          showPhase('offline');
+          Alert.alert(syncMessages.current.noInternet);
+          return;
+        }
+        manuallyRequested = true;
+        wakeSync.current?.();
+      } catch {
+        if (active) Alert.alert(syncMessages.current.serverUnavailable);
+      } finally {
+        checking = false;
+        if (active) setCheckingNetwork(false);
+      }
+    };
+
     const unsubscribe = subscribeToBudgetMutations(database, scheduler.wake);
     wakeSync.current = () => {
       if (rejectedWithoutComparison) {
@@ -220,10 +260,12 @@ export function AutomaticBudgetUpload({ children }: PropsWithChildren) {
       active = false;
       scheduler.dispose();
       wakeSync.current = null;
+      manualRefresh.current = null;
+      setCheckingNetwork(false);
       resolveSelection.current = null;
       unsubscribe();
       app.remove();
-      network.remove();
+      unsubscribeNetwork();
     };
   }, [database, needsSignIn, userId, withBudgetSession]);
 
@@ -244,6 +286,8 @@ export function AutomaticBudgetUpload({ children }: PropsWithChildren) {
     <BudgetSyncStatus.Provider value={{
       ...syncStatus,
       refresh,
+      refreshFromServer,
+      checkingNetwork,
       conflicts,
       resolveConflict,
     }}>

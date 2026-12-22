@@ -1,3 +1,4 @@
+import { useOffline } from '@/hooks/use-offline';
 import { OperationPermissionsTable } from '@/components/groups/operation-permissions-table';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useSQLiteContext } from 'expo-sqlite';
@@ -34,6 +35,7 @@ export function BulkAccountPermissions({ groupId, writable, accounts, shares, in
   const { user, needsSignIn, withBudgetSession } = useBudgetAuth();
   const userId = needsSignIn ? undefined : user?.userId;
   const database = useSQLiteContext();
+  const offline = useOffline();
   const { locale, translations } = useLanguage();
   const labels = translations.sharing;
   const colors = useThemeColors();
@@ -220,7 +222,7 @@ export function BulkAccountPermissions({ groupId, writable, accounts, shares, in
   const surface = { backgroundColor: colors.surface, borderRadius: 16, padding: 12 };
   const blockSwitch = (key: keyof BulkShareSettings, label: string) => (
     <View style={surface}>
-      <AppSwitch formLabel label={label} value={values[key]} disabled={busy || !ready || !writable || (key !== 'granted' && !values.granted && !active.length)}
+      <AppSwitch formLabel label={label} value={values[key]} disabled={offline || busy || !ready || !writable || (key !== 'granted' && !values.granted)}
         onValueChange={(value) => {
           if (key === 'revealHistory' && value) {
             Alert.alert(labels.confirmReveal, labels.historyWarning, [
@@ -249,7 +251,7 @@ export function BulkAccountPermissions({ groupId, writable, accounts, shares, in
           {blockSwitch('revealHistory', labels.revealAllHistories)}
           {groupId !== undefined && values.granted && (
             <OperationPermissionsTable ready={readyRights} members={members} permissions={rights}
-              disabled={() => busy || !writable}
+              disabled={() => offline || busy || !writable}
               onChange={(row, field, value) => {
                 const fields = changedRights.current.get(row.userId) ?? new Set();
                 fields.add(field);
@@ -261,7 +263,7 @@ export function BulkAccountPermissions({ groupId, writable, accounts, shares, in
         </ScrollView>
         <View style={formStyles.actions}>
           <AppButton title={translations.common.save} nativeGlass variant="primary" rightIcon="check"
-            disabled={busy || !ready || !writable || eligible.length === 0} loading={busy} onPress={confirmSave} />
+            disabled={offline || busy || !ready || !writable || eligible.length === 0} loading={busy} onPress={confirmSave} />
           <AppButton title={translations.common.cancel} nativeGlass rightIcon="cancel" disabled={busy} onPress={onClose} />
         </View>
       </SafeAreaView>

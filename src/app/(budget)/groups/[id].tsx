@@ -1,6 +1,8 @@
+import { useOffline } from '@/hooks/use-offline';
+import { rememberMemberPreview } from '@/services/group-member-preview';
 import { useSQLiteContext } from 'expo-sqlite';
 import { publishBudgetMutation } from '@/database/budget-mutation';
-import { readGroupCache, writeGroupSummaryPreference } from '@/services/group-snapshot-cache';
+import { cacheGroupMode, readGroupCache, writeGroupSummaryPreference } from '@/services/group-snapshot-cache';
 import { AppSwitch } from '@/components/app-switch';
 import { FormScreen } from '@/components/form-screen';
 import { AccountPermissionsScreen } from '@/components/groups/account-permissions-screen';
@@ -41,6 +43,7 @@ export default function GroupScreen() {
   const hydrated = useRef(false);
   const [refreshingPreference, setRefreshingPreference] = useState(true);
   const [failed, setFailed] = useState(false);
+  const offline = useOffline();
   const [busy, setBusy] = useState(false);
   const generation = useRef(0);
   const pending = useRef(false);
@@ -69,7 +72,7 @@ export default function GroupScreen() {
           }));
         }
       }
-      if (current !== generation.current) return;
+      if (offline || current !== generation.current) return;
       const result = await withBudgetSession(userId, async () => {
         const [group, members, shares, preference] = await Promise.all([
           getGroup(groupId), groupMembers(groupId), sharedAccounts(groupId), getGroupPreference(groupId),
@@ -91,7 +94,7 @@ export default function GroupScreen() {
     } finally {
       if (current === generation.current) setRefreshingPreference(false);
     }
-  }, [database, groupId, userId, withBudgetSession]);
+  }, [database, groupId, offline, userId, withBudgetSession]);
 
   useFocusEffect(useCallback(() => {
     void refresh();
@@ -99,7 +102,7 @@ export default function GroupScreen() {
   }, [refresh]));
 
   async function changeAnalytics(enabled: boolean) {
-    if (!userId) return;
+    if (offline || !userId) return;
     analyticsRequested.current = enabled;
     setOptimisticAnalytics(enabled);
     if (analyticsPending.current) return;
@@ -125,11 +128,19 @@ export default function GroupScreen() {
   }
 
   async function changeArchiveStatus(archived: boolean) {
-    if (!userId || pending.current) return;
+    if (offline || !userId || pending.current) return;
     pending.current = true;
     setBusy(true);
     try {
       const group = await withBudgetSession(userId, (headers) => archiveGroup(groupId, archived, headers));
+      await cacheGroupMode(database, group);
+      if (!archived) {
+        const preference = await getGroupPreference(groupId).catch(() => undefined);
+        if (preference) {
+          await writeGroupSummaryPreference(database, groupId, 'showInPersonalBudget', preference.showInPersonalBudget);
+          await writeGroupSummaryPreference(database, groupId, 'selectedInSummary', preference.selectedInSummary);
+        }
+      }
       setData((current) => current && { ...current, group });
       publishBudgetMutation(database);
       router.dismissTo({ pathname: '/groups', params: { tab: archived ? 'active' : 'archived', changed: String(Date.now()) } });
@@ -149,7 +160,7 @@ export default function GroupScreen() {
   }
 
   async function removeGroup() {
-    if (!userId || pending.current) return;
+    if (offline || !userId || pending.current) return;
     pending.current = true;
     setBusy(true);
     try {
@@ -173,20 +184,20 @@ export default function GroupScreen() {
 
   const ownMembership = data?.members.find((member) => String(member.userId) === userId);
   const archived = data?.group.mode === 'ARCHIVED';
-  const analyticsEnabled = optimisticAnalytics ?? data?.analyticsEnabled ?? false;
+  const analyticsEnabled = !archived && (optimisticAnalytics ?? data?.analyticsEnabled ?? false);
   const canInvite = data?.group.mode === 'ACTIVE' && Boolean(ownMembership?.owner || ownMembership?.role === 'ADMIN');
 
   return (
     <ScreenBackground>
       <Stack.Screen options={{ title: data?.group.name ?? name ?? labels.title,
-        headerRight: () => data ? <GroupSummaryButton groupId={groupId} disabled={refreshingPreference || failed || !analyticsEnabled || archived} /> : null,
+        headerRight: () => data ? <GroupSummaryButton groupId={groupId} disabled={offline || refreshingPreference || failed || !analyticsEnabled || archived} /> : null,
         unstable_headerRightItems: () => data ? [
-          { type: 'custom', element: <GroupSummaryButton groupId={groupId} disabled={refreshingPreference || failed || !analyticsEnabled || archived} />, hidesSharedBackground: true },
+          { type: 'custom', element: <GroupSummaryButton groupId={groupId} disabled={offline || refreshingPreference || failed || !analyticsEnabled || archived} />, hidesSharedBackground: true },
         ] : [],
       }} />
       <SafeAreaView edges={['left', 'right', 'bottom']} style={styles.screen}>
         {canInvite && <View style={styles.top}>
-          <AppButton title={labels.invite} nativeGlass rightSymbol="＋" disabled={busy} onPress={() => router.push({ pathname: '/groups/invite', params: { groupId: String(groupId) } })} />
+          <AppButton title={labels.invite} nativeGlass rightSymbol="＋" disabled={offline || busy} onPress={() => router.push({ pathname: '/groups/invite', params: { groupId: String(groupId) } })} />
         </View>}
         <ScrollView showsVerticalScrollIndicator={false} contentInsetAdjustmentBehavior="never"
           keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content}
@@ -197,56 +208,63 @@ export default function GroupScreen() {
             const accounts = data.shares.filter((share) => share.active && share.ownerId === member.userId);
             return (
               <Pressable key={member.userId} accessibilityRole="button" disabled={self && archived}
-                onPress={() => self
-                  ? router.push({ pathname: '/groups/my-accounts', params: { groupId: String(groupId), mode: data.group.mode, name: data.group.name } })
-                  : router.push({ pathname: '/groups/member', params: { groupId: String(groupId), memberId: String(member.userId), name: member.username } })}
+                onPress={() => {
+                  if (self) {
+                    router.push({ pathname: '/groups/my-accounts', params: { groupId: String(groupId), mode: data.group.mode, name: data.group.name } });
+                    return;
+                  }
+                    const actor = data.members.find(({ userId: id }) => String(id) === userId);
+                    if (hydrated.current && actor) rememberMemberPreview(database, {
+                      group: data.group, member, actor, shares: accounts,
+                    });
+                    router.push({ pathname: '/groups/member', params: { groupId: String(groupId), memberId: String(member.userId), name: member.username } });
+                }}
                 style={({ pressed }) => [groupCardLayout, { opacity: self && archived ? 0.55 : pressed ? 0.75 : 1 }]}>
                 <AccountCardSurface />
                 <Initials name={member.username} />
                 <Text style={[styles.name, { color: colors.textPrimary }]}>{member.username}</Text>
-                {self ? <Text style={{ color: colors.textSecondary }}>{labels.you}</Text>
-                  : <>
-                    {member.owner && <Text style={{ color: colors.textSecondary }}>{labels.roleOwner}</Text>}
-                    <AvatarStack names={accounts.map((account) => account.name)} icons={accounts.map((account) => account.iconKey)}
-                    iconColors={accounts.map((account) => account.color)} />
-                  </>}
+                {(self || member.owner) && <Text style={{ color: colors.textSecondary }}>
+                  {self ? labels.you : labels.roleOwner}
+                </Text>}
+                <AvatarStack names={accounts.map((account) => account.name)} icons={accounts.map((account) => account.iconKey)}
+                  iconColors={accounts.map((account) => account.color)} />
               </Pressable>
             );
           })}
           {data?.ownedAccounts.map((account) => (
             <AppButton key={account.id} title={`${translations.sharing.permissions} · ${account.name}`}
-              nativeGlass disabled={archived} onPress={() => setPermissionAccount(account)} />
+              nativeGlass disabled={offline || archived} onPress={() => setPermissionAccount(account)} />
           ))}
         </ScrollView>
         {failed && <Text accessibilityRole="alert" style={[styles.feedback, { color: colors.danger }]}>{labels.loadGroupError}</Text>}
         {ownMembership && data && (
           <View style={styles.footer}>
             <AppSwitch formLabel label={labels.includeInSummary} value={analyticsEnabled}
-              disabled={archived} onValueChange={(enabled) => { void changeAnalytics(enabled); }} />
-            <AppButton title={translations.sharing.button} nativeGlass rightIcon="unlock" disabled={busy || archived}
+              disabled={offline || archived} onValueChange={(enabled) => { void changeAnalytics(enabled); }} />
+            <AppButton title={translations.sharing.button} nativeGlass rightIcon="unlock" disabled={offline || busy || archived}
               onPress={() => router.push({ pathname: '/groups/my-accounts', params: { groupId: String(groupId), mode: data.group.mode, name: data.group.name } })} />
           </View>
         )}
         {ownMembership && data && (!ownMembership.owner || data.group.mode !== 'ACTIVE') && (
           <View style={styles.footer}>
-            <AppButton title={labels.groupSettings} nativeGlass disabled={busy || archived}
+            <AppButton title={labels.groupSettings} nativeGlass disabled={offline || busy || archived}
               onPress={() => router.push({ pathname: '/groups/new', params: { groupId: String(groupId) } })} />
           </View>
         )}
         {ownMembership?.owner && data && (
           <View style={styles.footer}>
             {data.group.mode === 'ACTIVE' && (
-              <AppButton title={labels.groupSettings} nativeGlass disabled={busy}
+              <AppButton title={labels.groupSettings} nativeGlass disabled={offline || busy}
                 onPress={() => router.push({ pathname: '/groups/new', params: { groupId: String(groupId) } })} />
             )}
             <AppButton title={data.group.mode === 'ARCHIVED' ? labels.restore : labels.archive} nativeGlass
-              rightIcon={data.group.mode === 'ARCHIVED' ? 'restore' : 'archive'} disabled={busy}
+              rightIcon={data.group.mode === 'ARCHIVED' ? 'restore' : 'archive'} disabled={offline || busy}
               onPress={() => { if (data.group.mode === 'ARCHIVED') Alert.alert(labels.confirmRestore, undefined, [
                 { text: translations.common.cancel, style: 'cancel' },
                 { text: translations.common.confirmAction, onPress: () => { void changeArchiveStatus(false); } },
               ]); else confirmArchiveGroup(); }} />
             <AppButton title={labels.delete} nativeGlass variant="danger" rightIcon="delete"
-              disabled={busy} onPress={confirmDeleteGroup} />
+              disabled={offline || busy} onPress={confirmDeleteGroup} />
           </View>
         )}
         <FormScreen visible={permissionAccount !== undefined}

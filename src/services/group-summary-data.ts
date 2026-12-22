@@ -74,7 +74,7 @@ export function mergeSummary(personal: SummaryData, snapshots: GroupSnapshot[], 
   }
 
   function addEntry(value: { syncId: string; title: string; type: EntryType; amount: number | string; dateTime: string; description: string | null; createdByUserId?: number | null; createdByUsername?: string | null },
-    accountSyncId: string, categorySyncId: string, version: number | null, sharedScope?: Entry['sharedScope']) {
+    accountSyncId: string, categorySyncId: string, version: number | null, sharedScope?: Entry['sharedScope'], retained?: Entry['retained']) {
     const account = accounts.get(accountSyncId);
     if (!account) return;
     if (personalIds.has(value.syncId)) {
@@ -86,7 +86,7 @@ export function mergeSummary(personal: SummaryData, snapshots: GroupSnapshot[], 
     const amountMinor = parseAmountToMinor(String(value.amount), currencyFractionDigits(account.currencyCode));
     if (amountMinor === null || !value.dateTime) return;
     entries.set(value.syncId, {
-      syncId: value.syncId, title: value.title, type: value.type, amountMinor, ...author(value), sharedScope,
+      syncId: value.syncId, title: value.title, type: value.type, amountMinor, ...author(value), sharedScope, retained,
       dateTime: value.dateTime.slice(0, 19), description: value.description,
       accountSyncId, categorySyncId, serverVersion: version, serverId: null,
     });
@@ -114,7 +114,8 @@ export function mergeSummary(personal: SummaryData, snapshots: GroupSnapshot[], 
       if (!account) continue;
       const category = categoryKeys.get(entry.categoryId)
         ?? fallbackCategory(`group-category-${entry.categoryId}`, entry.categoryName, entry.type);
-      addEntry(entry, account, category, entry.version);
+      addEntry(entry, account, category, entry.version, snapshot.group?.mode === 'ACTIVE'
+        ? { groupId: snapshot.group.id, groupEntryId: entry.id, groupCategoryId: entry.categoryId, accountId: entry.accountId } : undefined);
     }
     for (const { account, operations } of snapshot.shares) {
       addAccount(account.accountSyncId, account.name, account.currencyCode, account.iconKey, account.color ?? null, null,
@@ -131,7 +132,12 @@ export function mergeSummary(personal: SummaryData, snapshots: GroupSnapshot[], 
         addEntry({ ...value, syncId: operation.syncId, createdByUsername: value.createdByUsername ?? username },
           account.accountSyncId, category, operation.sourceVersion,
           snapshot.group?.mode === 'ACTIVE' && account.active && operation.sourceVersion != null
-            ? { groupId: snapshot.group.id, shareId: account.id, accountId: account.accountId ?? undefined, categoryDefaultKey: value.categoryDefaultKey } : undefined);
+            ? { groupId: snapshot.group.id, shareId: account.id, accountId: account.accountId ?? undefined, categoryDefaultKey: value.categoryDefaultKey } : undefined,
+          value.retainedEditable && snapshot.group?.mode === 'ACTIVE' && operation.sourceVersion != null
+            ? { groupId: snapshot.group.id, groupName: snapshot.group.name, shareId: account.id, version: operation.sourceVersion,
+              originalAccount: accounts.get(account.accountSyncId)!, originalCategory: categories.get(category)!,
+              account: account.name + ' (' + account.currencyCode + ')', amount: String(value.amount), categoryName: value.categoryName }
+            : undefined);
       }
     }
   }

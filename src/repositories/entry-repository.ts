@@ -8,9 +8,10 @@ import { getAccountBySyncId } from '@/repositories/account-repository';
 import { getCategoryBySyncId } from '@/repositories/category-repository';
 import { isEntryDateAllowed } from '@/utils/entry-period';
 import { runBudgetMutation } from '@/database/budget-mutation';
-import { enqueueSyncCommand, queueSyncDelete, queueSyncUpdate } from './sync-outbox-repository';
+import { enqueueSyncCommand, queuedEventTime, queueSyncDelete, queueSyncUpdate } from './sync-outbox-repository';
 
 export type CreateEntryInput = {
+  timedSync?: boolean;
   title: string;
   type: EntryType;
   amountMinor: number;
@@ -43,7 +44,9 @@ const ENTRY_COLUMNS = `
   date_time AS dateTime,
   description,
   account_sync_id AS accountSyncId,
-  category_sync_id AS categorySyncId
+  category_sync_id AS categorySyncId,
+  created_by_user_id AS createdByUserId,
+  created_by_username AS createdByUsername
 `;
 
 function formatLocalDateTime(value: Date): string {
@@ -275,7 +278,7 @@ export async function createEntry(
         entityType: 'ENTRY',
         entitySyncId: entry.syncId,
         operation: 'CREATE',
-        payload: { ...entrySyncPayload(entry), creationEventTime: new Date().toISOString() },
+        payload: { ...entrySyncPayload(entry), creationEventTime: new Date().toISOString(), ...(input.timedSync ? { queueEventTime: true } : {}) },
         expectedServerVersion: null,
       });
     },
@@ -429,6 +432,7 @@ export async function updateEntry(
       entityType: 'ENTRY', entitySyncId: syncId,
       serverId: previous.serverId, serverVersion: previous.serverVersion,
     }, {
+      ...(input.timedSync ? { queueEventTime: true } : {}),
       conflictBase: { ...entrySyncPayload(previous), version: previous.serverVersion },
       ...entrySyncPayload({
         ...previous,
@@ -446,6 +450,7 @@ export async function updateEntry(
 export async function deleteEntry(
   database: SQLiteDatabase,
   syncId: string,
+  timedSync = false,
 ): Promise<void> {
   await runBudgetMutation(database, async (transaction) => {
     const entry = await getEntryBySyncId(transaction, syncId);
@@ -472,7 +477,7 @@ export async function deleteEntry(
     await queueSyncDelete(transaction, {
       entityType: 'ENTRY', entitySyncId: syncId,
       serverId: entry.serverId, serverVersion: entry.serverVersion,
-    }, { accountSyncId: entry.accountSyncId, categorySyncId: entry.categorySyncId });
+    }, { accountSyncId: entry.accountSyncId, categorySyncId: entry.categorySyncId, ...(timedSync ? { queueEventTime: true } : {}) });
   });
 }
 
@@ -486,8 +491,8 @@ export async function resolveEntrySyncConflict(
 ): Promise<void> {
   await database.withExclusiveTransactionAsync(async (transaction) => {
     const { syncId, commandId, expectedVersion, server, local } = conflict;
-    const queued = await transaction.getAllAsync<{ id: string; operation: string; version: number; attempts: number }>(
-      `SELECT command_id AS id, operation, expected_server_version AS version, attempts
+    const queued = await transaction.getAllAsync<{ id: string; operation: string; version: number; attempts: number; payloadJson: string }>(
+      `SELECT command_id AS id, operation, expected_server_version AS version, attempts, payload_json AS payloadJson
        FROM sync_outbox WHERE entity_type = 'ENTRY' AND entity_sync_id = ? ORDER BY rowid`, syncId,
     );
     const [head, ...later] = queued;
@@ -496,6 +501,7 @@ export async function resolveEntrySyncConflict(
         || later.some((command) => command.attempts !== 0)) {
       throw new Error('The entry has other operations that require reconciliation');
     }
+    const event = queuedEventTime(queued.at(-1)!.payloadJson);
     if (!server) {
       if (head.operation !== 'UPDATE' || later.some((command, index) =>
         command.operation !== 'UPDATE' && !(index === later.length - 1 && command.operation === 'DELETE'))) {
@@ -519,7 +525,7 @@ export async function resolveEntrySyncConflict(
         );
         await enqueueSyncCommand(transaction, {
           entityType: 'ENTRY', entitySyncId: replacementId, operation: 'CREATE',
-          payload: entrySyncPayload({ ...entry, syncId: replacementId }), expectedServerVersion: null,
+          payload: { ...entrySyncPayload({ ...entry, syncId: replacementId }), ...event }, expectedServerVersion: null,
         });
       } else if (entry) {
         const direction = entry.type === 'EXPENSE' ? 1 : -1;
@@ -545,7 +551,7 @@ export async function resolveEntrySyncConflict(
         await transaction.runAsync(
           `UPDATE sync_outbox SET command_id = ?, operation = 'DELETE', payload_json = ?,
              expected_server_version = ?, attempts = 0, request_json = NULL, conflict_json = NULL WHERE command_id = ?`,
-          randomUUID(), JSON.stringify({ syncId }), server.version, commandId,
+          randomUUID(), JSON.stringify({ syncId, ...event, accountSyncId: server.accountSyncId, categorySyncId: server.categorySyncId }), server.version, commandId,
         );
       } else {
         const account = await getAccountBySyncId(transaction, server.accountSyncId);
@@ -612,7 +618,7 @@ export async function resolveEntrySyncConflict(
       await transaction.runAsync(
         `UPDATE sync_outbox SET command_id = ?, payload_json = ?, expected_server_version = ?,
            attempts = 0, request_json = NULL, conflict_json = NULL WHERE command_id = ?`,
-        randomUUID(), JSON.stringify({ ...entrySyncPayload({ ...entry, ...next }), conflictBase: server }),
+        randomUUID(), JSON.stringify({ ...entrySyncPayload({ ...entry, ...next }), conflictBase: server, ...event }),
         server.version, commandId,
       );
       return;

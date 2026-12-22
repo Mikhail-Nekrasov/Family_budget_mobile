@@ -1,3 +1,5 @@
+import { readGroupCache } from '@/services/group-snapshot-cache';
+import { useOffline } from '@/hooks/use-offline';
 import type { OperationPermissions } from '@/api/api-groups';
 import { useThemeColors } from '@/hooks/use-theme-colors';
 import { formStyles } from '@/components/form-styles';
@@ -6,6 +8,7 @@ import { useSQLiteContext } from 'expo-sqlite';
 import { useEffect, useRef, useState, type ComponentRef } from 'react';
 import {
   Alert,
+  BackHandler,
   Keyboard,
   KeyboardAvoidingView,
   Platform,
@@ -127,8 +130,11 @@ export function AccountForm({ account, onSaved, onCancel, sharedView }: Props) {
     },
   ];
 
+  const [archiveConfirmation, setArchiveConfirmation] = useState(false);
+  const [checkingShares, setCheckingShares] = useState(false);
   const [canDelete, setCanDelete] = useState(false);
   const accountSyncId = account?.syncId;
+  const offline = useOffline();
   const viewingSharedAccount = Boolean(sharedView);
 
   useEffect(() => {
@@ -275,6 +281,36 @@ export function AccountForm({ account, onSaved, onCancel, sharedView }: Props) {
     onSaved();
   }
 
+  useEffect(() => {
+    if (!archiveConfirmation) return;
+    const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
+      setArchiveConfirmation(false);
+      return true;
+    });
+    return () => subscription.remove();
+  }, [archiveConfirmation]);
+
+  async function requestArchive() {
+    if (!account || sharedView || savingRef.current || checkingShares) return;
+    Keyboard.dismiss();
+    setCheckingShares(true);
+    try {
+      const cache = await readGroupCache(database);
+      if (cache?.groups.some(({ snapshot }) =>
+        snapshot?.shares.some(({ account: shared }) => shared.accountSyncId === account.syncId && shared.active)
+      )) {
+        setArchiveConfirmation(true);
+        return;
+      }
+      await changeAccount('archive');
+    } catch (error) {
+      console.warn('Failed to check account sharing', error);
+      Alert.alert(translations.common.error, translations.accounts.accountActionError);
+    } finally {
+      setCheckingShares(false);
+    }
+  }
+
   function confirmDeleteAccount() {
     if (!account || !canDelete || savingRef.current) {
       return;
@@ -302,7 +338,7 @@ export function AccountForm({ account, onSaved, onCancel, sharedView }: Props) {
       <SafeAreaView edges={['left', 'right', 'bottom']} style={styles.screen} {...outsideTapHandlers}>
         <FormHeader title={sharedView?.title ?? (account
                 ? translations.accounts.editAccount
-                : translations.accounts.newAccount)} onBack={onCancel} disabled={saving} />
+                : translations.accounts.newAccount)} onBack={onCancel} disabled={saving || checkingShares} />
         <KeyboardAvoidingView
           style={styles.screen}
           behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
@@ -346,12 +382,12 @@ export function AccountForm({ account, onSaved, onCancel, sharedView }: Props) {
 
             <TextInput
               accessibilityLabel={translations.common.description}
-              value={description}
+              value={sharedView ? description.trim() || '—' : description}
               onChangeText={setDescription}
               editable={!saving && !sharedView}
-              multiline
-              textAlignVertical="top"
-              style={[inputStyle, styles.description, sharedView && { opacity: 0.6 }]}
+              multiline={!sharedView}
+              textAlignVertical={sharedView ? 'center' : 'top'}
+              style={[inputStyle, sharedView ? { opacity: 0.6 } : styles.description]}
             />
 
             {sharedView && <>
@@ -496,14 +532,14 @@ export function AccountForm({ account, onSaved, onCancel, sharedView }: Props) {
               </View>
               {account && (
                 <View style={styles.editHidden}>
-                  <AppSwitch label={translations.accounts.hideAccount} value={hidden} onValueChange={setHidden} disabled={saving} />
+                  <AppSwitch label={translations.accounts.hideAccount} value={hidden} onValueChange={setHidden} disabled={saving || (offline && viewingSharedAccount)} />
                 </View>
               )}
             </View>
 
             {!account && (
               <View style={styles.newHidden}>
-                <AppSwitch label={translations.accounts.hideAccount} value={hidden} onValueChange={setHidden} disabled={saving} />
+                <AppSwitch label={translations.accounts.hideAccount} value={hidden} onValueChange={setHidden} disabled={saving || (offline && viewingSharedAccount)} />
               </View>
             )}
 
@@ -545,14 +581,11 @@ export function AccountForm({ account, onSaved, onCancel, sharedView }: Props) {
                 disabled={saving || Boolean(sharedView)}
               />
             </>}
-            {sharedView?.permissions && <View style={{ gap: 8, marginTop: 16 }}>
+            {sharedView && <View style={{ gap: 4, marginTop: 16 }}>
               <Text style={[styles.label, { color: palette.text }]}>{translations.sharing.yourPermissions}</Text>
-              <View style={[inputStyle, { gap: 6 }]}>
-                {sharedView.permissions.ownOperations && <Text style={{ color: palette.text }}>{translations.groups.ownOperations}</Text>}
-                {sharedView.permissions.otherOperations && <Text style={{ color: palette.text }}>{translations.groups.otherOperations}</Text>}
-                {!sharedView.permissions.ownOperations && !sharedView.permissions.otherOperations &&
-                  <Text style={{ color: palette.text }}>{translations.sharing.viewExistingOperations}</Text>}
-              </View>
+              <Text style={inputStyle}>{translations.sharing.viewExistingOperations}</Text>
+              {sharedView.permissions?.ownOperations && <Text style={inputStyle}>{translations.groups.ownOperations}</Text>}
+              {sharedView.permissions?.otherOperations && <Text style={inputStyle}>{translations.groups.otherOperations}</Text>}
             </View>}
 
           </ScrollView>
@@ -563,14 +596,14 @@ export function AccountForm({ account, onSaved, onCancel, sharedView }: Props) {
               variant="primary"
               rightIcon="check"
               loading={pendingAction === 'save'}
-              disabled={saving}
+              disabled={saving || (offline && viewingSharedAccount)}
               nativeGlass
               onPress={() => void saveAccount()}
             />
 
             {account && (
               <>
-                <AppButton
+                {(!sharedView || account.archivedAt !== null) && <AppButton
                   title={
                     account.archivedAt === null
                       ? translations.accounts.archiveAccount
@@ -579,15 +612,12 @@ export function AccountForm({ account, onSaved, onCancel, sharedView }: Props) {
                   rightIcon={account.archivedAt === null ? 'archive' : 'restore'}
                   loading={pendingAction === 'archive' || pendingAction === 'restore'}
                   nativeGlass
-                  disabled={saving}
-                  onPress={() =>
-                    void changeAccount(
-                      account.archivedAt === null
-                        ? 'archive'
-                        : 'restore',
-                    )
-                  }
-                />
+                  disabled={saving || checkingShares || (offline && viewingSharedAccount)}
+                  onPress={() => {
+                    if (account.archivedAt === null) void requestArchive();
+                    else void changeAccount('restore');
+                  }}
+                />}
 
                 {!sharedView && canDelete && (
                   <AppButton
@@ -611,6 +641,28 @@ export function AccountForm({ account, onSaved, onCancel, sharedView }: Props) {
               onPress={onCancel}
             />
           </View>
+        {archiveConfirmation && (
+          <View
+            accessibilityViewIsModal
+            onAccessibilityEscape={() => setArchiveConfirmation(false)}
+            style={styles.confirmationBackdrop}
+          >
+            <View style={[styles.confirmationCard, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+              <Text accessibilityRole="header" style={[styles.confirmationTitle, { color: colors.textPrimary }]}>
+                {translations.accounts.archiveSharedAccountTitle}
+              </Text>
+              <Text style={[styles.confirmationMessage, { color: colors.textSecondary }]}>
+                {translations.accounts.archiveSharedAccountMessage}
+              </Text>
+              <AppButton title={translations.common.confirmAction} variant="primary" nativeGlass
+                onPress={() => {
+                  setArchiveConfirmation(false);
+                  void changeAccount('archive');
+                }} />
+              <AppButton title={translations.common.cancel} nativeGlass onPress={() => setArchiveConfirmation(false)} />
+            </View>
+          </View>
+        )}
       </SafeAreaView>
     </ScreenBackground>
   );
@@ -618,6 +670,16 @@ export function AccountForm({ account, onSaved, onCancel, sharedView }: Props) {
 
 const styles = StyleSheet.create({
   ...formStyles,
+  confirmationBackdrop: {
+    position: 'absolute', top: 0, right: 0, bottom: 0, left: 0,
+    backgroundColor: '#00000080',
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: 20,
+  },
+  confirmationCard: { width: '100%', maxWidth: 420, borderWidth: 1, borderRadius: 24, padding: 20, gap: 12 },
+  confirmationTitle: { fontSize: 20, fontWeight: '700' },
+  confirmationMessage: { fontSize: 16, lineHeight: 23, marginBottom: 4 },
   balanceCurrencyRow: {
     flexDirection: 'row',
     alignItems: 'flex-start',

@@ -1,3 +1,4 @@
+import { useOffline } from '@/hooks/use-offline';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useSQLiteContext } from 'expo-sqlite';
 import { useEffect, useState } from 'react';
@@ -15,7 +16,7 @@ export function personalSummaryKey(userId: string) {
 
 const EMPTY: GroupSnapshot[] = [];
 
-export function useGroupSummary(selection?: SummarySelection) {
+export function useGroupSummary(selection?: SummarySelection, personalOnlyOffline = false) {
   const { user, needsSignIn } = useBudgetAuth();
   const userId = needsSignIn ? undefined : user?.userId;
   const { invitations } = useGroupDirectory();
@@ -36,11 +37,11 @@ export function useGroupSummary(selection?: SummarySelection) {
       try {
         if (!currentSelection) includesPersonal = await AsyncStorage.getItem(personalSummaryKey(id)) !== 'off';
         const cached = await readGroupCache(database);
-        const available = cached?.groups.filter(({ source }) => source.showInPersonalBudget) ?? [];
+        const available = cached?.groups.filter(({ source }) => source.group.mode !== 'ARCHIVED' && source.showInPersonalBudget) ?? [];
         const selected = available.filter(({ source }) => currentSelection
           ? currentSelection.groupIds.includes(source.group.id) : source.selectedInSummary);
         if (active) setResult({
-          key, includesPersonal, hasAvailableGroups: available.length > 0, hasSelectedGroups: selected.length > 0,
+          key, includesPersonal: includesPersonal || !selected.length, hasAvailableGroups: available.length > 0, hasSelectedGroups: selected.length > 0,
           snapshots: selected.flatMap(({ snapshot }) => snapshot ? [snapshot] : []),
           eligible: cached?.eligible ?? true, failed: false,
         });
@@ -53,14 +54,15 @@ export function useGroupSummary(selection?: SummarySelection) {
     return () => { active = false; };
   }, [database, key, revision, userId]);
 
+  const offline = useOffline() && personalOnlyOffline;
   const current = result?.key === key ? result : undefined;
   return {
-    hasSelectedGroups: current?.hasSelectedGroups ?? false,
+    hasSelectedGroups: !offline && (current?.hasSelectedGroups ?? false),
     hasAvailableGroups: current?.hasAvailableGroups ?? false,
     hideSourcesButton: current?.eligible === false && invitations.length === 0,
-    snapshots: current?.snapshots ?? EMPTY,
-    includesPersonal: current?.includesPersonal ?? selection?.includesPersonal ?? true,
-    loading: Boolean(userId && !current),
-    failed: current?.failed ?? Boolean(selection !== undefined && !userId),
+    snapshots: offline ? EMPTY : current?.snapshots ?? EMPTY,
+    includesPersonal: offline || (current?.includesPersonal ?? selection?.includesPersonal ?? true),
+    loading: !offline && Boolean(userId && !current),
+    failed: !offline && (current?.failed ?? Boolean(selection !== undefined && !userId)),
   };
 }

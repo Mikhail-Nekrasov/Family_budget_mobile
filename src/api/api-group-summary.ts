@@ -8,14 +8,14 @@ type RemoteAccount = { id: number; syncId: string; name: string; currencyCode: s
 type RemoteCategory = { id: number; syncId: string; name: string; type: EntryType; defaultKey: string | null; nameOverrides: Category['nameOverrides']; color: string | null; iconKey: string | null };
 type EntryFields = { syncId: string; title: string; type: EntryType; amount: number | string; dateTime: string; description: string | null; createdByUserId?: number | null; createdByUsername?: string | null };
 type RemoteEntry = EntryFields & { id: number; version: number; accountId: number; categoryId: number; categoryName: string };
-type SharedEntry = EntryFields & { direction?: 'OUTGOING' | 'INCOMING'; categoryDefaultKey?: string | null; categorySyncId?: string; categoryName: string; categoryColor?: string; categoryIconKey?: string };
+type SharedEntry = EntryFields & { retainedEditable?: boolean; direction?: 'OUTGOING' | 'INCOMING'; categoryDefaultKey?: string | null; categorySyncId?: string; categoryName: string; categoryColor?: string; categoryIconKey?: string };
 type SharedHistory = {
   account: SharedAccount;
   operations: { entityType: string; syncId: string; sourceVersion: number | null; deleted: boolean; data: SharedEntry | null }[];
 };
 
 type RemoteTransfer = {
-  syncId: string; version: number; fromAccountId: number; toAccountId: number;
+  id?: number; syncId: string; version: number; fromAccountId: number; toAccountId: number;
   amount: number | string; targetAmount: number | string; dateTime: string;
   description: string | null; createdByUserId?: number | null; createdByUsername?: string | null;
 };

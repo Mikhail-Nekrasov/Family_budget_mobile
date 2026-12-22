@@ -1,12 +1,15 @@
+import { isDeletedUser } from '@/utils/deleted-user';
+import { correctRetained } from '@/services/retained-operation';
+import { useOffline } from '@/hooks/use-offline';
 import { AccountForm } from '@/components/accounts/account-form';
 import { FormScreen } from '@/components/form-screen';
 import { useBudgetSyncStatus } from '@/hooks/use-budget-download-revision';
 import { listWritableSharedEntryAccounts, readGroupCache, readGroupEntryOptions } from '@/services/group-snapshot-cache';
-import type { OperationPermissions } from '@/api/api-groups';
+import { getMyOperationPermissions, type OperationPermissions } from '@/api/api-groups';
 import { DEFAULT_CATEGORIES } from '@/constants/default-categories';
 import { randomUUID } from 'expo-crypto';
 import { ApiError } from '@/api/api-error';
-import { deleteSharedEntry, saveSharedEntry, type SharedCategoryChoice, type ShareEntryScope } from '@/api/api-shared-entries';
+import { deleteGroupOwnedEntry, saveGroupOwnedEntry, deleteSharedEntry, listEntryMoveTargetOptions, listSharedEntryCategories, moveSharedEntry, saveSharedEntry, type SharedCategoryChoice } from '@/api/api-shared-entries';
 import { useBudgetAuth } from '@/components/budget-auth';
 import { summaryBounds } from '@/services/group-summary-data';
 import { useThemeColors } from '@/hooks/use-theme-colors';
@@ -74,22 +77,31 @@ export type EntryFormProps = {
   type: EntryType;
   entry?: Entry;
   initialDate?: Date;
-  shared?: ShareEntryScope & { account: Account; accountId?: number };
+  shared?: NonNullable<Entry['sharedScope']> & { account: Account };
   onSavingChange?: (saving: boolean) => void;
   onSaved: () => void;
   onCancel: () => void;
 };
 
-type SharedChoice = NonNullable<EntryFormProps['shared']> & { categories: Category[] };
+type MoveChoice = Pick<NonNullable<EntryFormProps['shared']>, 'groupId' | 'accountId' | 'account'> & { categories: Category[] };
 
-function sharedCategories(choices: readonly SharedCategoryChoice[], type: EntryType): Category[] {
-  return choices.filter((choice) => choice.type === type).map((choice) => ({
-    syncId: choice.syncId ?? `default:${choice.defaultKey}`,
-    serverId: choice.categoryId, serverVersion: null, name: choice.name, type, defaultKey: choice.defaultKey,
-    nameOverrides: {}, sortOrder: 0, iconColor: choice.color ?? null,
-    iconKey: choice.iconKey ?? DEFAULT_CATEGORIES.find(({ key }) => key === choice.defaultKey)?.iconKey
-      ?? getOtherCategoryIconKey(type),
-  }));
+type SharedChoice = NonNullable<EntryFormProps['shared']> & { unconfirmed?: boolean; categories: Category[] };
+
+function sharedCategories(
+  choices: readonly SharedCategoryChoice[],
+  type: EntryType,
+  localColors: ReadonlyMap<string, Category['iconColor']>,
+): Category[] {
+  return choices.filter((choice) => choice.type === type).map((choice) => {
+    const localColor = choice.defaultKey == null ? undefined : localColors.get(choice.defaultKey);
+    return {
+      syncId: choice.syncId ?? `default:${choice.defaultKey}`,
+      serverId: choice.categoryId, serverVersion: null, name: choice.name, type, defaultKey: choice.defaultKey,
+      nameOverrides: {}, sortOrder: 0, iconColor: localColor === undefined ? choice.color ?? null : localColor,
+      iconKey: choice.iconKey ?? DEFAULT_CATEGORIES.find(({ key }) => key === choice.defaultKey)?.iconKey
+        ?? getOtherCategoryIconKey(type),
+    };
+  });
 }
 
 type LoadStatus = 'loading' | 'ready' | 'error';
@@ -106,6 +118,7 @@ export function EntryForm({
   const bottomInset = useSafeAreaInsets().bottom;
   const database = useSQLiteContext();
   const { refresh } = useBudgetSyncStatus();
+  const offline = useOffline();
   const { user, needsSignIn, withBudgetSession } = useBudgetAuth();
   const userId = needsSignIn ? undefined : user?.userId;
   const [newSharedId] = useState(randomUUID);
@@ -113,12 +126,13 @@ export function EntryForm({
   const { translations, locale, language } = useLanguage();
   const colors = useThemeColors();
 
+  const retained = entry?.retained;
   const [customTitle, setCustomTitle] = useState<string | null>(entry?.title ?? null);
   const [accountFormVisible, setAccountFormVisible] = useState(false);
   const [accountOptionsRevision, setAccountOptionsRevision] = useState(0);
   const [calculatorVisible, setCalculatorVisible] = useState(false);
   const { width: screenWidth } = useWindowDimensions();
-  const [amount, setAmount] = useState('');
+  const [amount, setAmount] = useState(retained?.amount ?? '');
   const [amountSelection, setAmountSelection] = useState<{ start: number; end: number }>();
   const placedInitialAmountCaret = useRef(false);
   const formattedAmount = formatAmountInput(amount);
@@ -152,19 +166,28 @@ export function EntryForm({
 
   const [permissions, setPermissions] = useState<OperationPermissions>();
   const ownEntry = entry === undefined || (entry.createdByUserId != null && String(entry.createdByUserId) === userId);
-  const readOnly = shared !== undefined && !(ownEntry ? permissions?.ownOperations : permissions?.otherOperations);
+  const ownedSharedAccount = shared !== undefined && userId !== undefined
+    && String(shared.account.ownerId) === userId;
+  const readOnly = shared !== undefined && !ownedSharedAccount && !(ownEntry ? permissions?.ownOperations : permissions?.otherOperations);
 
-  const [accounts, setAccounts] = useState<Account[]>([]);
+  const [accounts, setAccounts] = useState<Account[]>(retained
+    ? [{ ...retained.originalAccount, ownerUsername: undefined }] : []);
+  const [localAccountIds, setLocalAccountIds] = useState<Set<string>>(() => new Set());
+  const [moveGroups, setMoveGroups] = useState<number[]>([]);
+  const [moveTargets, setMoveTargets] = useState<{ date: string; choices: Map<string, MoveChoice>; possible: Set<string> }>();
   const [sharedChoices, setSharedChoices] = useState<SharedChoice[]>([]);
+  const [personalMoveAccounts, setPersonalMoveAccounts] = useState<Account[]>([]);
+  const [personalMoveCategories, setPersonalMoveCategories] = useState<Category[]>([]);
+  const [localCategoryColors, setLocalCategoryColors] = useState<ReadonlyMap<string, Category['iconColor']>>(() => new Map());
   const [personalCategories, setPersonalCategories] = useState<Category[]>([]);
-  const [categories, setCategories] = useState<Category[]>([]);
+  const [categories, setCategories] = useState<Category[]>(retained ? [retained.originalCategory] : []);
   const [categoryPreviewIds, setCategoryPreviewIds] = useState<string[]>([]);
 
   const [accountSyncId, setAccountSyncId] = useState<string | null>(
-    null,
+    retained?.originalAccount.syncId ?? null,
   );
   const [categorySyncId, setCategorySyncId] = useState<string | null>(
-    null,
+    retained?.originalCategory.syncId ?? null,
   );
 
   const [accountExpanded, setAccountExpanded] = useState(false);
@@ -173,7 +196,7 @@ export function EntryForm({
     () => setAccountExpanded(false),
   );
 
-  const [status, setStatus] = useState<LoadStatus>('loading');
+  const [status, setStatus] = useState<LoadStatus>(retained ? 'ready' : 'loading');
   const [pendingAction, setPendingAction] =
     useState<'save' | 'delete' | null>(null);
   const saving = pendingAction !== null;
@@ -184,29 +207,53 @@ export function EntryForm({
 
     async function loadOptions() {
       try {
-        const options = shared ? await readGroupEntryOptions(database, shared.groupId, shared.shareId) : undefined;
+        if (entry?.retained) {
+          const original = entry.retained.originalCategory;
+          const local = await getCategories(database, type);
+          if (!active) return;
+          const choices = local.some((c) => c.syncId === original.syncId) ? local : [original, ...local];
+          setCategories(choices);
+          setCategoryPreviewIds(getCategoryPreviewIds(choices, original.syncId));
+          return;
+        }
+        const options = shared?.shareId != null ? await readGroupEntryOptions(database, shared.groupId, shared.shareId) : undefined;
         const [
           loadedAccounts,
-          loadedCategories,
+          localCategories,
           recentUsage,
           originalAccount,
         ] = await Promise.all([
-          shared ? Promise.resolve([shared.account]) : getAccounts(database),
-          shared ? Promise.resolve(sharedCategories(options?.categories ?? [], type)) : getCategories(database, type),
+          getAccounts(database),
+          getCategories(database, type),
           shared ? Promise.resolve([]) : getRecentEntryUsage(database, type),
           shared ? Promise.resolve(shared.account) : entry
             ? getAccountBySyncId(database, entry.accountSyncId)
             : Promise.resolve(null),
         ]);
 
-        const available = !entry && !shared && userId ? await readGroupCache(database).catch(() => undefined) : undefined;
+        const localColors = new Map<string, Category['iconColor']>();
+        for (const { defaultKey, iconColor } of localCategories) {
+          if (defaultKey != null) localColors.set(defaultKey, iconColor);
+        }
+        const available = userId ? await readGroupCache(database).catch(() => undefined) : undefined;
+        const relevantGroups = (available?.groups ?? []).filter(({ source }) => source.group.mode === 'ACTIVE');
+        const originatingGroup = relevantGroups.find(({ source }) => source.group.id === shared?.groupId);
+        const ownedCategories = sharedCategories((originatingGroup?.snapshot?.categories ?? []).map((category) => ({
+          ...category, categoryId: category.id,
+        })), type, localColors);
+        const loadedCategories = shared?.groupEntryId != null ? ownedCategories
+          : shared && !ownedSharedAccount ? sharedCategories(options?.categories ?? [], type, localColors) : localCategories;
+        const candidates = userId ? listWritableSharedEntryAccounts(available, userId, type,
+          ownEntry || (!shared && entry?.createdByUserId == null)) : [];
         const choices = new Map<string, SharedChoice>();
-        const localIds = new Set(loadedAccounts.map(({ syncId }) => syncId));
-        for (const { groupId, account, categories } of userId ? listWritableSharedEntryAccounts(available, userId, type) : []) {
-          if (localIds.has(account.accountSyncId) || choices.has(account.accountSyncId)) continue;
-          choices.set(account.accountSyncId, {
-            groupId, shareId: account.id, accountId: account.accountId ?? undefined,
-            categories: sharedCategories(categories, type),
+        const localIds = new Set(shared && !ownedSharedAccount ? [] : loadedAccounts.map(({ syncId }) => syncId));
+        for (const { groupId, account, categories, unconfirmed } of candidates.sort((a, b) => Number(!!a.unconfirmed) - Number(!!b.unconfirmed))) {
+          if (account.accountSyncId === entry?.accountSyncId) continue;
+          const key = entry ? `${groupId}:${account.accountSyncId}` : account.accountSyncId;
+          if (!entry && (localIds.has(account.accountSyncId) || choices.has(key))) continue;
+          choices.set(key, {
+            groupId, unconfirmed, shareId: account.id, accountId: account.accountId ?? undefined,
+            categories: sharedCategories(categories, type, localColors),
             account: {
               syncId: account.accountSyncId, serverId: account.accountId, serverVersion: null,
               name: account.name, currencyCode: account.currencyCode, iconKey: account.iconKey ?? 'cash',
@@ -217,6 +264,29 @@ export function EntryForm({
               archivedAt: null, description: null, isHidden: 0, openingBalanceMinor: 0,
             },
           });
+        }
+
+        if (entry) {
+          for (const { source, snapshot, ownedPermissions } of relevantGroups) {
+            const groupId = source.group.id;
+            const categories = sharedCategories((snapshot?.categories ?? []).map((category) => ({
+              ...category, categoryId: category.id,
+            })), type, localColors);
+            for (const account of snapshot?.accounts ?? []) {
+              const rights = ownedPermissions?.[account.id];
+              if (rights && !(ownEntry ? rights.ownOperations : rights.otherOperations)) continue;
+              if (account.archivedAt || account.syncId === entry.accountSyncId) continue;
+              choices.set(`${groupId}:${account.syncId}`, {
+                groupId, accountId: account.id, categories,
+                account: {
+                  syncId: account.syncId, serverId: account.id, serverVersion: null, name: account.name,
+                  currencyCode: account.currencyCode, iconKey: account.iconKey ?? 'cash', iconColor: account.color,
+                  balanceMinor: parseAmountToMinor(String(account.balance), currencyFractionDigits(account.currencyCode)) ?? 0,
+                  openingBalanceMinor: 0, description: null, archivedAt: account.archivedAt, isHidden: 0,
+                },
+              });
+            }
+          }
         }
 
         if (!active) {
@@ -248,12 +318,26 @@ export function EntryForm({
           (category) => category.syncId,
         );
 
-        setPermissions(options?.permissions);
+        setPermissions(options?.permissions ?? (shared?.accountId == null ? undefined : originatingGroup?.ownedPermissions?.[shared.accountId]));
+        if (shared?.groupEntryId != null && shared.accountId != null && userId) {
+          const { groupId, accountId } = shared;
+          void withBudgetSession(userId, () => getMyOperationPermissions(groupId, accountId))
+            .then((rights) => { if (active) setPermissions(rights); }).catch(() => undefined);
+        }
+        setLocalCategoryColors(localColors);
         const foreign = [...choices.values()];
-        const firstChoice = rankedAccounts.length === 0 ? foreign[0] : undefined;
+        const firstChoice = rankedAccounts.length === 0 ? foreign.find((choice) => !choice.unconfirmed) : undefined;
         const initialCategories = firstChoice?.categories ?? rankedCategories;
+        setLocalAccountIds(localIds);
+        setPersonalMoveAccounts(shared && !ownedSharedAccount ? loadedAccounts.filter((a) => a.syncId !== entry?.accountSyncId) : []);
+        setPersonalMoveCategories(localCategories);
         setSharedChoices(foreign);
-        setAccounts([...rankedAccounts, ...foreign.map(({ account }) => account)]);
+        setMoveGroups([...new Set([...(shared ? [shared.groupId] : []), ...foreign.map((choice) => choice.groupId)])]);
+        const accountOptions = new Map(rankedAccounts.map((account) => [account.syncId, account]));
+        for (const { account } of foreign) {
+          if (!accountOptions.has(account.syncId)) accountOptions.set(account.syncId, account);
+        }
+        setAccounts([...accountOptions.values()]);
         setPersonalCategories(rankedCategories);
         setCategories(initialCategories);
         setCategoryPreviewIds(getCategoryPreviewIds(
@@ -280,8 +364,12 @@ export function EntryForm({
         }
 
         setCategorySyncId(
-          shared && entry?.sharedScope?.categoryDefaultKey
-            ? `default:${entry.sharedScope.categoryDefaultKey}`
+          shared?.groupEntryId != null
+            ? initialCategories.find(({ serverId }) => serverId === shared.groupCategoryId)?.syncId ?? null
+            : shared && entry?.sharedScope?.categoryDefaultKey
+            ? ownedSharedAccount
+              ? initialCategories.find(({ defaultKey }) => defaultKey === entry.sharedScope?.categoryDefaultKey)?.syncId ?? null
+              : `default:${entry.sharedScope.categoryDefaultKey}`
             : entry?.categorySyncId ?? initialCategories[0]?.syncId ?? null,
         );
 
@@ -301,14 +389,77 @@ export function EntryForm({
       active = false;
     };
   // Creating an account is the only nested form action that reloads these options.
-  }, [database, type, entry, shared, accountOptionsRevision, userId]);
+  }, [database, type, entry, ownEntry, ownedSharedAccount, shared, accountOptionsRevision, userId, withBudgetSession]);
 
-  const activeShare = shared ?? sharedChoices.find(({ account }) => account.syncId === accountSyncId);
-  const foreignOwner = activeShare?.account.ownerUsername && String(activeShare.account.ownerId) !== userId
-    ? activeShare.account.ownerUsername : undefined;
-  const selectedAccount = accounts.find(
-    (account) => account.syncId === accountSyncId,
-  );
+  const moveInstant = Number.isFinite(dateTime.getTime())
+    ? new Date(Math.floor(dateTime.getTime() / 1000) * 1000).toISOString() : '';
+  useEffect(() => {
+    if (offline) {
+      const reset = setTimeout(() => setMoveTargets(undefined), 0);
+      return () => clearTimeout(reset);
+    }
+    if (!entry || !userId || readOnly || !moveInstant || !moveGroups.length) return;
+    let active = true;
+    const timeout = setTimeout(() => {
+      void withBudgetSession(userId, async () => {
+        const choices = new Map<string, MoveChoice>();
+        const possible = new Set<string>();
+        for (const groupId of moveGroups) {
+          const options = await listEntryMoveTargetOptions(groupId, entry.syncId, moveInstant, shared?.groupId).catch(() => undefined);
+          if (!options) {
+            for (const choice of sharedChoices) if (choice.groupId === groupId) possible.add(choice.account.syncId);
+            continue;
+          }
+          const optionsById = new Map(options.map((option) => [option.accountSyncId, option]));
+          for (const account of personalMoveAccounts) {
+            if (groupId !== shared?.groupId) continue;
+            if (account.serverId == null || !personalMoveCategories.length || choices.has(account.syncId)
+                || !optionsById.get(account.syncId)?.availableOnDate) continue;
+            possible.add(account.syncId);
+            choices.set(account.syncId, { groupId, accountId: account.serverId, account, categories: personalMoveCategories });
+          }
+          for (const choice of sharedChoices) {
+            const option = optionsById.get(choice.account.syncId);
+            if (choice.groupId !== groupId || !option || choices.has(choice.account.syncId)) continue;
+            possible.add(choice.account.syncId);
+            const categories = (choice.categories.length && !choice.unconfirmed) || choice.shareId == null ? choice.categories
+              : sharedCategories(await listSharedEntryCategories({ groupId, shareId: choice.shareId }).catch(() => []), entry.type, localCategoryColors);
+            if (!categories.length) continue;
+            if (option.availableOnDate) choices.set(choice.account.syncId, { ...choice, categories });
+          }
+        }
+        if (active) setMoveTargets({ date: moveInstant, choices, possible });
+      }).catch(() => {
+        if (active) setMoveTargets(undefined);
+      });
+    }, 120);
+    return () => { active = false; clearTimeout(timeout); };
+  }, [offline, shared?.groupId, personalMoveAccounts, personalMoveCategories, entry, localCategoryColors, moveInstant, moveGroups, readOnly, sharedChoices, userId, withBudgetSession]);
+
+  const currentMoveTargets = moveTargets?.date === moveInstant ? moveTargets : undefined;
+  const eligibleMoves = currentMoveTargets?.choices;
+  function isPersonalDestination(syncId: string) {
+    return (!shared || ownedSharedAccount) && localAccountIds.has(syncId);
+  }
+
+  const personalDestination = accountSyncId !== null && isPersonalDestination(accountSyncId);
+  const moveChoice = accountSyncId && !personalDestination ? eligibleMoves?.get(accountSyncId) : undefined;
+  const visibleAccountOptions = entry ? accounts.filter(({ syncId }) =>
+    syncId === entry.accountSyncId || (!readOnly && (isPersonalDestination(syncId)
+      || personalMoveAccounts.some((account) => account.syncId === syncId)
+      || offline || !moveTargets || moveTargets.possible.has(syncId)))) : accounts;
+  const unavailableAccounts = new Set(visibleAccountOptions.filter(({ syncId }) =>
+    !isPersonalDestination(syncId) && (offline || (entry ? syncId !== entry.accountSyncId && !eligibleMoves?.has(syncId)
+      : sharedChoices.some((choice) => choice.account.syncId === syncId && choice.unconfirmed)))).map(({ syncId }) => syncId));
+  const pendingDestination = Boolean(accountSyncId && accountSyncId !== entry?.accountSyncId
+    && !personalDestination && (offline || (entry ? !moveChoice : unavailableAccounts.has(accountSyncId))));
+  const requiresConnection = !personalDestination || Boolean(retained || (shared && !ownedSharedAccount));
+
+  const activeShare = shared ?? (!entry ? sharedChoices.find(({ account }) => account.syncId === accountSyncId) : undefined);
+  const selectedAccount = accounts.find((account) => account.syncId === accountSyncId);
+  const foreignOwner = retained || isDeletedUser(selectedAccount?.ownerUsername)
+    ? translations.sharing.deletedUser
+    : String(selectedAccount?.ownerId) !== userId ? selectedAccount?.ownerUsername : undefined;
 
   const selectedCategory = categories.find((category) => category.syncId === categorySyncId);
   const title = customTitle ?? (selectedCategory ? getCategoryName(selectedCategory, language) : '');
@@ -354,12 +505,17 @@ export function EntryForm({
   }
 
   async function saveEntry() {
-    if (savingRef.current || readOnly) {
+    if (savingRef.current || readOnly || pendingDestination || (offline && requiresConnection)) {
       return;
     }
 
     if (!selectedAccount) {
       showFormError(translations.entries.entryOptionsRequired);
+      return;
+    }
+
+    if (entry && selectedAccount.syncId !== entry.accountSyncId && !isPersonalDestination(selectedAccount.syncId) && !moveChoice) {
+      showFormError(translations.sharing.moveUnavailable);
       return;
     }
 
@@ -391,8 +547,8 @@ export function EntryForm({
       return;
     }
 
-    const amountToParse = fractionDigits === 0
-      ? normalizedAmount.replace(/\.0+$/, '')
+    const amountToParse = /\.\d+$/.test(normalizedAmount)
+      ? normalizedAmount.replace(/0+$/, '').replace(/\.$/, '')
       : normalizedAmount;
 
     const amountMinor = parseAmountToMinor(
@@ -426,6 +582,7 @@ export function EntryForm({
       return;
     }
 
+    const moveDate = summaryBounds({ from: dateTime }).from!;
     savingRef.current = true;
     setPendingAction('save');
     onSavingChange?.(true);
@@ -441,7 +598,52 @@ export function EntryForm({
         categorySyncId,
       };
 
-      if (activeShare) {
+      if (entry && retained) {
+        if (!userId) throw new Error('Session unavailable');
+        const changed = categorySyncId !== retained.originalCategory.syncId;
+        if (changed && selectedCategory?.serverId == null) {
+          showFormError(translations.sharing.syncFirst);
+          return;
+        }
+        await withBudgetSession(userId, (headers) => correctRetained(retained, 'ENTRY', entry.syncId, headers, {
+          title: title.trim(), amount: amountToParse, dateTime: moveDate, description,
+          categorySyncId: changed ? categorySyncId : undefined,
+        }));
+      } else if (entry && moveChoice && selectedAccount.syncId !== entry.accountSyncId) {
+        const category = moveChoice.categories.find((option) => option.syncId === categorySyncId
+          || (option.defaultKey && option.defaultKey === selectedCategory?.defaultKey));
+        if (!category) {
+          showFieldError('category', translations.categories.entryCategoryRequired);
+          return;
+        }
+        if (!userId || entry.serverVersion == null || moveChoice.accountId == null) {
+          throw new Error('Shared account options unavailable');
+        }
+        const digits = String(amountMinor).padStart(fractionDigits + 1, '0');
+        const payload = {
+          expectedVersion: entry.serverVersion, targetAccountId: moveChoice.accountId,
+          categoryId: category.syncId.startsWith('default:') ? null : category.serverId,
+          defaultKey: category.serverId == null ? category.defaultKey : null,
+          edit: { title: title.trim(), amount: fractionDigits === 0 ? digits : `${digits.slice(0, -fractionDigits)}.${digits.slice(-fractionDigits)}`,
+            dateTime: moveDate, offsetMinutes: -dateTime.getTimezoneOffset(), description },
+        };
+        await withBudgetSession(userId, (headers) => moveSharedEntry(moveChoice.groupId, entry.syncId,
+          commandId(JSON.stringify([shared?.groupId, moveChoice.groupId, entry.syncId, payload])), payload, headers, shared?.groupId));
+      } else if (!personalDestination && shared?.groupEntryId != null && entry) {
+        const { groupId, groupEntryId, accountId } = shared;
+        if (!userId || entry.serverVersion == null || accountId == null || selectedCategory?.serverId == null) {
+          showFormError(translations.sharing.syncFirst);
+          return;
+        }
+        const digits = String(amountMinor).padStart(fractionDigits + 1, '0');
+        const payload = {
+          expectedVersion: entry.serverVersion, title: title.trim(), type, dateTime: moveDate,
+          amount: fractionDigits === 0 ? digits : `${digits.slice(0, -fractionDigits)}.${digits.slice(-fractionDigits)}`,
+          description, accountId, categoryId: selectedCategory.serverId,
+        };
+        await withBudgetSession(userId, (headers) =>
+          saveGroupOwnedEntry(groupId, groupEntryId, commandId(JSON.stringify(payload)), payload, headers));
+      } else if (!personalDestination && activeShare?.shareId != null) {
         const category = categories.find((option) => option.syncId === categorySyncId);
         if (!userId || !category) throw new Error('Shared account options unavailable');
         const digits = String(amountMinor).padStart(fractionDigits + 1, '0');
@@ -449,15 +651,15 @@ export function EntryForm({
           syncId: entry?.syncId ?? newSharedId, expectedVersion: entry?.serverVersion ?? null,
           title: title.trim(), type,
           amount: fractionDigits === 0 ? digits : `${digits.slice(0, -fractionDigits)}.${digits.slice(-fractionDigits)}`,
-          dateTime: summaryBounds({ from: dateTime }).from!,
+          dateTime: moveDate, offsetMinutes: -dateTime.getTimezoneOffset(),
           description, categoryId: category.defaultKey ? null : category.serverId, defaultKey: category.defaultKey,
         };
-        await withBudgetSession(userId, (headers) => saveSharedEntry(activeShare, entry?.syncId,
+        await withBudgetSession(userId, (headers) => saveSharedEntry({ groupId: activeShare.groupId, shareId: activeShare.shareId! }, entry?.syncId,
           commandId(JSON.stringify([activeShare.groupId, activeShare.shareId, payload])), payload, headers));
       } else if (entry) {
-        await updateEntry(database, entry.syncId, input);
+        await updateEntry(database, entry.syncId, { ...input, timedSync: true });
       } else {
-        await createEntry(database, input);
+        await createEntry(database, { ...input, timedSync: true });
       }
     } catch (error) {
       console.warn('Failed to save entry', error);
@@ -470,7 +672,7 @@ export function EntryForm({
       onSavingChange?.(false);
     }
 
-    if (activeShare) refresh();
+    if (requiresConnection) refresh();
     playCompletionFeedback();
     onSaved();
   }
@@ -480,18 +682,29 @@ export function EntryForm({
       return;
     }
 
+    const deleteOnline = Boolean(retained || (shared && !ownedSharedAccount));
+    if (offline && deleteOnline) return;
     savingRef.current = true;
     setPendingAction('delete');
     onSavingChange?.(true);
 
     try {
-      if (shared) {
+      if (retained) {
+        if (!userId) throw new Error('Session unavailable');
+        await withBudgetSession(userId, (headers) => correctRetained(retained, 'ENTRY', entry.syncId, headers));
+      } else if (deleteOnline && shared?.groupEntryId != null) {
+        const { groupEntryId, groupId } = shared;
+        const version = entry.serverVersion;
+        if (!userId || version == null) throw new Error('Group entry version unavailable');
+        await withBudgetSession(userId, (headers) =>
+          deleteGroupOwnedEntry(groupId, groupEntryId, commandId(`delete:${version}`), version, headers));
+      } else if (deleteOnline && shared?.shareId != null) {
         const version = entry.serverVersion;
         if (!userId || version == null) throw new Error('Shared entry version unavailable');
-        await withBudgetSession(userId, (headers) => deleteSharedEntry(shared, entry.syncId, version,
+        await withBudgetSession(userId, (headers) => deleteSharedEntry({ groupId: shared.groupId, shareId: shared.shareId! }, entry.syncId, version,
           commandId(`delete:${version}`), headers));
       } else {
-        await deleteEntry(database, entry.syncId);
+        await deleteEntry(database, entry.syncId, true);
       }
     } catch (error) {
       console.warn('Failed to delete entry', error);
@@ -503,7 +716,7 @@ export function EntryForm({
       onSavingChange?.(false);
     }
 
-    if (shared) refresh();
+    if (deleteOnline) refresh();
     playCompletionFeedback();
     onSaved();
   }
@@ -652,14 +865,16 @@ export function EntryForm({
                 </Text>
 
                 <AccountSelect
-                  accounts={accounts}
+                  accounts={visibleAccountOptions}
+                  selectedAccount={selectedAccount}
                   value={accountSyncId}
                   expanded={accountExpanded}
                   onExpandedChange={setAccountExpanded}
                   onTouchInside={markInsideTouch}
                   onChange={(syncId) => {
                     setAccountSyncId(syncId);
-                    const next = sharedChoices.find(({ account }) => account.syncId === syncId)?.categories ?? personalCategories;
+                    const next = (entry ? (isPersonalDestination(syncId) ? undefined : eligibleMoves?.get(syncId))
+                      : sharedChoices.find(({ account }) => account.syncId === syncId))?.categories ?? personalCategories;
                     if (next !== categories) {
                       const match = next.find((item) => item.syncId === categorySyncId
                         || (item.defaultKey && item.defaultKey === selectedCategory?.defaultKey));
@@ -669,8 +884,8 @@ export function EntryForm({
                     }
                     clearError('amount');
                   }}
-                  showBalance={shared === undefined}
-                  disabled={saving || readOnly || shared !== undefined}
+                  disabledAccountIds={unavailableAccounts}
+                  disabled={saving || visibleAccountOptions.length <= 1}
                 />
 
                 <Text style={[styles.label, { color: colors.textPrimary }]}>
@@ -698,7 +913,7 @@ export function EntryForm({
                   }}
                   disabled={saving || readOnly}
                   showLabels
-                  renderCreateForm={activeShare ? undefined : (onCreated, onCancel) => (
+                  renderCreateForm={activeShare || retained || moveChoice ? undefined : (onCreated, onCancel) => (
                     <CategoryForm
                       type={type}
                       onSaved={(category) => {
@@ -765,7 +980,7 @@ export function EntryForm({
                 variant="primary"
                 rightIcon="check"
                 loading={pendingAction === 'save'}
-                disabled={saving || readOnly}
+                disabled={saving || readOnly || pendingDestination || (offline && requiresConnection)}
                 nativeGlass
                 onPress={() => void saveEntry()}
               />
@@ -778,7 +993,7 @@ export function EntryForm({
                 loading={pendingAction === 'delete'}
                 variant="danger"
                 nativeGlass
-                disabled={saving || readOnly}
+                disabled={saving || readOnly || (offline && Boolean(retained || (shared && !ownedSharedAccount)))}
                 onPress={confirmDeleteEntry}
               />
             )}

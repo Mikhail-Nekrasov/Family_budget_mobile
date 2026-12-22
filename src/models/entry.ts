@@ -5,7 +5,10 @@ export type Entry = {
   serverId: number | null;
   serverVersion: number | null;
   title: string;
-  sharedScope?: { groupId: number; shareId: number; accountId?: number; categoryDefaultKey?: string | null };
+  retained?: import('./retained').Retained & {
+    originalAccount: import('./account').Account; originalCategory: import('./category').Category;
+  };
+  sharedScope?: { groupId: number; shareId?: number; groupEntryId?: number; groupCategoryId?: number; accountId?: number; categoryDefaultKey?: string | null };
   createdByUserId?: number | null;
   createdByUsername?: string | null;
   type: EntryType;

@@ -163,3 +163,34 @@ test('hidden balances count unique accounts and exclude accounts visible through
   assert.equal(countUndisclosedBalances(snapshots, [{ syncId: 'visible' }]), 2);
   assert.equal(countUndisclosedBalances(snapshots.slice(1), [{ syncId: 'visible' }]), 1);
 });
+
+test('retained corrections are scoped to active groups and preserve the original icon color', () => {
+  const historical = snapshot([{ ...operation, data: { ...operation.data, retainedEditable: true } }]);
+  historical.shares[0].account = { ...shared, id: 33, color: '#446688', active: false };
+  for (const mode of ['ACTIVE', 'ARCHIVED', 'READ_ONLY']) {
+    historical.group = { id: 7, name: 'Test', mode };
+    const view = mergeSummary(EMPTY_SUMMARY, [historical], { types: ['EXPENSE'] });
+    assert.equal(view.accounts[0].iconColor, '#446688');
+    assert.equal(view.entries[0].retained?.shareId, mode === 'ACTIVE' ? 33 : undefined);
+    assert.equal(view.entries[0].sharedScope, undefined);
+  }
+});
+
+test('retained transfers keep the two currencies and amounts in the standard editor', async () => {
+  const { mergeGroupTransfers } = await import('../src/services/group-transfer-history.ts');
+  const leg = (id, currencyCode, direction, amount) => ({
+    account: { ...shared, id, accountSyncId: String(id), currencyCode },
+    operations: [{ ...operation, entityType: 'TRANSFER', data: { ...operation.data, amount, direction, retainedEditable: true } }],
+  });
+  const a = leg(1, 'USD', 'OUTGOING', '50');
+  const b = leg(2, 'EUR', 'INCOMING', '45');
+  for (const shares of [[a, b], [b, a]]) {
+    const group = { group: { id: 7, mode: 'ACTIVE' }, accounts: [], shares };
+    const [row] = mergeGroupTransfers([], [group], { accountIds: ['2'] }).transfers;
+    assert.equal(row.amountMinor, 5000);
+    assert.equal(row.targetAmountMinor, 4500);
+    assert.equal(row.sourceCurrencyCode, 'USD');
+    assert.equal(row.targetCurrencyCode, 'EUR');
+    assert.equal(row.disclosedDirection, undefined);
+  }
+});

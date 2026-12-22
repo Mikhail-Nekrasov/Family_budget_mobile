@@ -1,3 +1,4 @@
+import { PrivacyGate } from "@/components/budget-privacy";
 import { DarkTheme, DefaultTheme, Stack, ThemeProvider } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { SQLiteProvider } from 'expo-sqlite';
@@ -11,7 +12,7 @@ import { AutomaticBudgetUpload } from '@/components/automatic-budget-upload';
 import { BudgetAuthProvider, useBudgetAuth } from '@/components/budget-auth';
 import { ProfileBudgetBootstrap } from '@/components/profile-budget-bootstrap';
 import { ScreenBackground } from '@/components/screen-background';
-import { StartupLayout } from '@/components/startup-layout';
+import { StartupLayout, type StartupPhase } from '@/components/startup-layout';
 import { initializeDatabase } from '@/database/initialize-database';
 import { GroupDirectoryProvider } from '@/components/groups/group-directory';
 import { LanguageProvider } from '@/i18n/language-provider';
@@ -22,9 +23,9 @@ export default function RootLayout() {
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>
       <LanguageProvider>
-        <BudgetAuthProvider>
+        <PrivacyGate><BudgetAuthProvider>
           <ProfileBudget />
-        </BudgetAuthProvider>
+        </BudgetAuthProvider></PrivacyGate>
       </LanguageProvider>
     </GestureHandlerRootView>
   );
@@ -40,6 +41,7 @@ const profileDatabaseOptions = { enableChangeListener: true };
 function ProfileDatabase({ databaseName }: { databaseName: string }) {
   const { text, signOut } = useBudgetAuth();
   const [failed, setFailed] = useState(false);
+  const [phase, setPhase] = useState<StartupPhase>('loading');
   useEffect(() => {
     if (failed) void SplashScreen.hideAsync().catch(() => undefined);
   }, [failed]);
@@ -53,13 +55,15 @@ function ProfileDatabase({ databaseName }: { databaseName: string }) {
     );
   }
   return (
-    <SQLiteProvider databaseName={databaseName} options={profileDatabaseOptions} onInit={initializeDatabase} onError={() => setFailed(true)}>
-      <ProfileBudgetBootstrap>
-        <AutomaticBudgetUpload>
-          <GroupDirectoryProvider><AppNavigation /></GroupDirectoryProvider>
-        </AutomaticBudgetUpload>
-      </ProfileBudgetBootstrap>
-    </SQLiteProvider>
+    <StartupLayout phase={phase}>
+      <SQLiteProvider databaseName={databaseName} options={profileDatabaseOptions} onInit={initializeDatabase} onError={() => setFailed(true)}>
+        <ProfileBudgetBootstrap onPhaseChange={setPhase}>
+          <AutomaticBudgetUpload>
+            <GroupDirectoryProvider><AppNavigation /></GroupDirectoryProvider>
+          </AutomaticBudgetUpload>
+        </ProfileBudgetBootstrap>
+      </SQLiteProvider>
+    </StartupLayout>
   );
 }
 
@@ -68,15 +72,14 @@ function AppNavigation() {
 
   return (
     <ThemeProvider value={colorScheme === 'dark' ? DarkTheme : DefaultTheme}>
-      <StartupLayout>
-        <FormScreenProvider>
-          <Stack screenOptions={{ headerShown: false }}>
-            <Stack.Screen name="(budget)" />
-            <Stack.Screen name="summary-sources" options={{ gestureEnabled: false }} />
-            <Stack.Screen name="form/[id]" options={{ gestureEnabled: false }} />
-          </Stack>
-        </FormScreenProvider>
-      </StartupLayout>
+      <FormScreenProvider>
+        <Stack screenOptions={{ headerShown: false }}>
+          <Stack.Screen name="(budget)" />
+          <Stack.Screen name="group-invitations" options={{ gestureEnabled: false }} />
+          <Stack.Screen name="summary-sources" options={{ gestureEnabled: false }} />
+          <Stack.Screen name="form/[id]" options={{ gestureEnabled: false }} />
+        </Stack>
+      </FormScreenProvider>
     </ThemeProvider>
   );
 }

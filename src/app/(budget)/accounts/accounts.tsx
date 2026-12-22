@@ -1,8 +1,16 @@
+import { useOffline } from '@/hooks/use-offline';
+import { type OperationPermissions, type SharedAccount } from '@/api/api-groups';
+import { displayedAccount, SharedAccountDetails } from '@/components/accounts/shared-account-details';
+import { AppSwitch } from '@/components/app-switch';
+import { useBudgetAuth } from '@/components/budget-auth';
+import { useBudgetDataRevision } from '@/hooks/use-budget-download-revision';
+import { readGroupCache } from '@/services/group-snapshot-cache';
+import { getCurrencySymbol } from '@/utils/format-money';
 import { FormScreen } from '@/components/form-screen';
 import { useThemeColors } from '@/hooks/use-theme-colors';
 import { router } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -32,6 +40,8 @@ import { useReorderDraft } from '@/hooks/use-reorder-draft';
 import { useLanguage } from '@/hooks/use-language';
 import type { Account } from '@/models/account';
 import { getAccounts, getArchivedAccounts, saveAccountOrder } from '@/repositories/account-repository';
+
+type SharedAccountItem = { groupId: number; share: SharedAccount; rights?: OperationPermissions };
 
 type ReorderableAccountCardProps = {
   account: Account;
@@ -64,6 +74,32 @@ function ReorderableAccountCard({
 export default function AccountsScreen() {
   const database = useSQLiteContext();
   const { locale, translations } = useLanguage();
+
+  const { user } = useBudgetAuth();
+  const revision = useBudgetDataRevision();
+  const offline = useOffline();
+  const [showShared, setShowShared] = useState(false);
+  const [sharedAccounts, setSharedAccounts] = useState<SharedAccountItem[]>([]);
+  const [selectedShared, setSelectedShared] = useState<SharedAccountItem | null>(null);
+  useEffect(() => {
+    if (!showShared || !user) return;
+    let active = true;
+    void readGroupCache(database).then((cache) => {
+      if (!active) return;
+      const unique = new Map<string, SharedAccountItem>();
+      for (const { source, snapshot, options } of cache?.groups ?? []) {
+        if (source.group.mode === 'ARCHIVED') continue;
+        for (const { account: share } of snapshot?.shares ?? []) {
+          if (!share.active || share.display?.archivedAt || String(share.ownerId) === user.userId) continue;
+          const previous = unique.get(share.accountSyncId);
+          if (previous?.share.balanceVisible || (previous && !share.balanceVisible)) continue;
+          unique.set(share.accountSyncId, { groupId: source.group.id, share, rights: options?.[share.id]?.permissions });
+        }
+      }
+      setSharedAccounts([...unique.values()]);
+    }).catch((error) => console.warn('Failed to load shared accounts', error));
+    return () => { active = false; };
+  }, [database, revision, showShared, user]);
 
   const [createVisible, setCreateVisible] = useState(false);
   const [editingAccount, setEditingAccount] =
@@ -186,6 +222,19 @@ export default function AccountsScreen() {
             locale={locale}
             enabled={activeAccountsReady && canTransfer && !createVisible && !transferVisible}
             empty={emptyList}
+            footer={showArchived ? undefined : (
+              <View style={{ gap: 8, paddingTop: 12 }}>
+                <AppSwitch formLabel label={translations.accounts.showSharedAccounts}
+                  value={showShared && !offline} disabled={offline} onValueChange={setShowShared} />
+                {showShared && !offline && sharedAccounts.map((item) => {
+                  const { account, hidden } = displayedAccount(item.share);
+                  return <AccountCard key={account.syncId}
+                    account={{ ...account, name: `${account.name} (${item.share.ownerUsername})` }}
+                    locale={locale} balanceLabel={hidden ? `****** ${getCurrencySymbol(account.currencyCode)}` : undefined}
+                    onPress={() => setSelectedShared(item)} />;
+                })}
+              </View>
+            )}
             contentStyle={styles.content}
             onOpen={openAccount}
             onFirstCardLayout={markStartupLayout}
@@ -273,6 +322,16 @@ export default function AccountsScreen() {
               />
             </SafeAreaProvider>
           )}
+        </FormScreen>
+        <FormScreen visible={selectedShared !== null} onBack={() => setSelectedShared(null)}>
+          {selectedShared && <SafeAreaProvider>
+            <SharedAccountDetails groupId={selectedShared.groupId} share={selectedShared.share}
+              rights={selectedShared.rights} onClose={() => setSelectedShared(null)}
+              onDisplaySaved={(display) => setSharedAccounts((current) => current.flatMap((item) => (
+                item.share.accountSyncId !== selectedShared.share.accountSyncId ? [item]
+                  : display.archivedAt ? [] : [{ ...item, share: { ...item.share, display } }]
+              )))} />
+          </SafeAreaProvider>}
         </FormScreen>
       </SafeAreaView>
     </ScreenBackground>

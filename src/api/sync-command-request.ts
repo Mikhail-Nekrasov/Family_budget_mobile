@@ -144,8 +144,17 @@ export function buildSyncCommandRequest(
   const { entityType, operation } = command;
   const commandId = readUuid(command.commandId, 'commandId');
   const syncId = readUuid(command.entitySyncId, 'entitySyncId');
-  const path = `/api/sync/${SYNC_RESOURCE[entityType]}/${commandId}`;
+
   const payload = readObject(JSON.parse(command.payloadJson));
+  const timed = (entityType === 'ENTRY' || entityType === 'TRANSFER') && payload.queueEventTime === true;
+  const path = `/api/sync/${timed ? 'timed/' : ''}${SYNC_RESOURCE[entityType]}/${commandId}`;
+  function mutation(endpoint: string, method: SyncCommandRequest['method'], fields: Record<string, BodyField>) {
+    const built = request(endpoint, method, fields);
+    if (!timed) return built;
+    const occurredAt = operation === 'CREATE' ? payload.creationEventTime ?? command.createdAt : payload.queuedUpdateAt ?? command.createdAt;
+    const eventTime = operation === 'CREATE' ? { occurredAt, createdAt: occurredAt } : { occurredAt };
+    return { ...built, body: `{"mutation":${built.body},"eventTime":${JSON.stringify(eventTime)}}` };
+  }
   if (readUuid(payload.syncId, 'syncId') !== syncId) {
     throw new Error('Sync payload does not match its entity');
   }
@@ -160,7 +169,7 @@ export function buildSyncCommandRequest(
   }
 
   if (operation === 'DELETE') {
-    return request(`${path}/delete`, 'POST', identity);
+    return mutation(`${path}/delete`, 'POST', identity);
   }
   if (operation === 'ARCHIVE' || operation === 'RESTORE') {
     return request(`${path}/archive-state`, 'POST', { ...identity, archived: operation === 'ARCHIVE' });
@@ -192,7 +201,7 @@ export function buildSyncCommandRequest(
         : fields);
     }
     case 'ENTRY':
-      return request(path, method, {
+      return mutation(path, method, {
         ...identity,
         title: readText(payload, 'title'),
         type: readEntryType(payload),
@@ -203,7 +212,7 @@ export function buildSyncCommandRequest(
         categorySyncId: readUuid(payload.categorySyncId, 'categorySyncId'),
       });
     case 'TRANSFER':
-      return request(path, method, {
+      return mutation(path, method, {
         ...identity,
         fromAccountSyncId: readUuid(payload.fromAccountSyncId, 'fromAccountSyncId'),
         toAccountSyncId: readUuid(payload.toAccountSyncId, 'toAccountSyncId'),

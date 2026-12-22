@@ -7,7 +7,7 @@ export type SharedAccount = {
   display?: import('@/services/shared-account-display').SharedAccountDisplay | null;
   id: number; version: number; accountId: number | null; accountSyncId: string;
   ownerId: number; ownerUsername: string; name: string; currencyCode: string; iconKey: string | null; color?: string | null;
-  active: boolean; showBalance?: boolean; balanceVisible: boolean; balance: number | string | null;
+  active: boolean; accessGranted?: boolean; showBalance?: boolean; balanceVisible: boolean; balance: number | string | null;
   revealedAllInCurrentPeriod: boolean; previouslyRevealedAll: boolean;
 };
 
@@ -146,6 +146,12 @@ export async function saveGroupSummarySelection(id: number, selectedInSummary: b
 }
 
 export type OwnershipCandidate = { userId: number; username: string; eligible: boolean };
+
+export async function getGroupExitOptions(groupId: number) {
+  return await apiRequest(`/api/groups/${groupId}/exit-options`) as {
+    candidates: OwnershipCandidate[]; canDelete: boolean;
+  };
+}
 
 export async function listOwnershipCandidates(groupId: number) {
   return await apiRequest(`/api/groups/${groupId}/ownership-candidates`) as OwnershipCandidate[];

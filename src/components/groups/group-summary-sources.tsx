@@ -1,3 +1,4 @@
+import { useOffline } from '@/hooks/use-offline';
 import { publishBudgetMutation } from '@/database/budget-mutation';
 import type { SummarySelection } from '@/services/summary-selection';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -30,6 +31,7 @@ export function GroupSummarySources({ onClose, selection, onApply }: {
   const userId = needsSignIn ? undefined : user?.userId;
   const database = useSQLiteContext();
   const revision = useBudgetDownloadRevision();
+  const offline = useOffline();
   const { translations } = useLanguage();
   const labels = translations.groups;
   const colors = useThemeColors();
@@ -52,7 +54,7 @@ export function GroupSummarySources({ onClose, selection, onApply }: {
           setInitialPersonal(personal);
         }
         const cache = await readGroupCache(database);
-        const sources = cache?.groups.map(({ source }) => source).filter((item) => item.showInPersonalBudget) ?? [];
+        const sources = cache?.groups.map(({ source }) => source).filter((item) => item.group.mode !== 'ARCHIVED' && item.showInPersonalBudget) ?? [];
         const rows = selection ? sources.map((item) => ({
           ...item, selectedInSummary: selection.groupIds.includes(item.group.id),
         })) : sources;
@@ -70,14 +72,14 @@ export function GroupSummarySources({ onClose, selection, onApply }: {
   }, [userId, database, revision, selection]);
 
   function toggle(item?: GroupSource) {
-    if (!baseline || pending.current) return;
+    if (offline || !baseline || pending.current) return;
     if (!item) setPersonal((value) => !value);
     else setGroups((current) => current.map((source) => source.group.id === item.group.id
       ? { ...source, selectedInSummary: !source.selectedInSummary } : source));
   }
 
   async function save() {
-    if (!userId || !baseline || pending.current) return;
+    if (!userId || !baseline || pending.current || offline) return;
     if (onApply) {
       onApply({ includesPersonal: personal, groupIds: groups.filter((item) => item.selectedInSummary).map(({ group }) => group.id) });
       onClose();
@@ -124,7 +126,7 @@ export function GroupSummarySources({ onClose, selection, onApply }: {
     const background = source?.group.iconColor;
     return (
       <Pressable key={source?.group.id ?? 'personal'} accessibilityRole="checkbox"
-        accessibilityState={{ checked, disabled: busy || !baseline }} disabled={busy || !baseline}
+        accessibilityState={{ checked, disabled: offline || busy || !baseline }} disabled={offline || busy || !baseline}
         style={[groupCardLayout, { backgroundColor: colors.surface, borderColor: colors.border, borderWidth: 1 }]}
         onPress={() => toggle(source)}>
         {source ? (
@@ -153,7 +155,7 @@ export function GroupSummarySources({ onClose, selection, onApply }: {
         </ScrollView>
         <View style={formStyles.actions}>
           <AppButton title={translations.common.save} nativeGlass variant="primary" rightIcon="check"
-            disabled={!baseline || busy} loading={busy} onPress={() => { void save(); }} />
+            disabled={!baseline || busy || offline} loading={busy} onPress={() => { void save(); }} />
           <AppButton title={translations.common.cancel} nativeGlass rightIcon="cancel" disabled={busy} onPress={onClose} />
         </View>
       </SafeAreaView>

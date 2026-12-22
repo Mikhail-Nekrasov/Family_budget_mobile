@@ -52,6 +52,8 @@ export default function SettingsLayout() {
           headerBackButtonDisplayMode: 'minimal',
         }}
       />
+      <Stack.Screen name="account" options={{ headerShown:false, gestureEnabled:false }} />
+      <Stack.Screen name="assign-owner" options={{ headerShown: false }} />
     </Stack>
   );
 }

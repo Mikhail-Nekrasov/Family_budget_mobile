@@ -1,0 +1,44 @@
+import { useState } from 'react';
+import { Pressable, Text, TextInput, View } from 'react-native';
+import Svg, { Circle, Path } from 'react-native-svg';
+import { useLanguage } from '@/hooks/use-language';
+import { useThemeColors } from '@/hooks/use-theme-colors';
+
+export function PasswordField({ label, value, change, disabled, current = false }: {
+  label: string; value: string; change: (s: string) => void; disabled: boolean; current?: boolean;
+}) {
+  const [visible, setVisible] = useState(false);
+  const c = useThemeColors();
+  const { translations: { auth } } = useLanguage();
+  return <View style={{ flexDirection: 'row', alignItems: 'center', backgroundColor: c.surface, borderRadius: 16,
+    borderWidth: 1, borderColor: c.inputBorder, paddingLeft: 14 }}>
+    <TextInput autoComplete={current ? 'current-password' : 'new-password'} accessibilityLabel={label}
+      autoCorrect={false} autoCapitalize="none" style={{ flex: 1, minHeight: 52, color: c.textPrimary, fontSize: 16 }}
+      placeholderTextColor={c.textSecondary} placeholder={label} value={value}
+      onChangeText={change} secureTextEntry={!visible} editable={!disabled} />
+    <Pressable accessibilityRole="button" accessibilityLabel={visible ? auth.hidePassword : auth.showPassword}
+      style={{ padding: 14 }} onPress={() => setVisible(!visible)}>
+      <Svg width={22} height={22} viewBox="0 0 24 24" fill="none" stroke={c.textSecondary} strokeWidth={1.7}>
+        <Path d="M2 12s3.6-6 10-6 10 6 10 6-3.6 6-10 6-10-6-10-6Z" />
+        <Circle cx={12} cy={12} r={2.5} />
+        {visible && <Path d="m3 3 18 18" />}
+      </Svg>
+    </Pressable>
+  </View>;
+}
+
+export function Strength({ password }: { password: string }) {
+  const { translations: { security: s } } = useLanguage();
+  const c = useThemeColors();
+  const length = Array.from(password).length;
+  const level = length < 8 || length > 128 || !password.trim() || /^(.)\1+$/su.test(password) ? 0 : length < 15 ? 1 : 2;
+  return <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+    <View style={{ minWidth: 86, gap: 4 }}>
+      <View style={{ flexDirection: 'row', gap: 3 }}>{[0,1,2].map(n =>
+        <View key={n} style={{ flex: 1, height: 5, borderRadius: 3,
+          backgroundColor: password && n <= level ? ['#cd4545','#e59d17','#319457'][level] : c.border }} />)}</View>
+      {!!password && <Text style={{ color: c.textSecondary }}>{[s.weak,s.medium,s.good][level]}</Text>}
+    </View>
+    <Text style={{ flex: 1, color: c.textSecondary }}>{s.strength}</Text>
+  </View>;
+}

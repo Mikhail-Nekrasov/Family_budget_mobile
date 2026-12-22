@@ -1,3 +1,4 @@
+import { useOffline } from '@/hooks/use-offline';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useRef, useState } from 'react';
 import { Alert, Keyboard, KeyboardAvoidingView, Platform, Text, TextInput, View } from 'react-native';
@@ -19,6 +20,7 @@ export default function InviteGroupMemberScreen() {
   const id = Number(groupId);
   const router = useRouter();
   const { user, needsSignIn, withBudgetSession } = useBudgetAuth();
+  const offline = useOffline();
   const { translations } = useLanguage();
   const labels = translations.groups;
   const colors = useThemeColors();
@@ -66,7 +68,7 @@ export default function InviteGroupMemberScreen() {
         </KeyboardAvoidingView>
         <View style={[styles.actions, { marginBottom: -Math.min(24, bottom) }]}>
           <AppButton title={labels.send} nativeGlass variant="primary" rightIcon="check" loading={busy}
-            disabled={!username.trim() || !user || needsSignIn} onPress={() => { void send(); }} />
+            disabled={offline || !username.trim() || !user || needsSignIn} onPress={() => { void send(); }} />
           <AppButton title={translations.common.cancel} nativeGlass rightIcon="cancel" disabled={busy} onPress={() => router.back()} />
         </View>
       </SafeAreaView>

@@ -8,7 +8,9 @@
     "scheme": "familybudgetmobile",
     "userInterfaceStyle": "automatic",
     "ios": {
+      "usesAppleSignIn": true,
       "icon": "./assets/images/panda-app-icon.png",
+      "infoPlist": { "NSFaceIDUsageDescription": "Unlock Family Budget and protect your financial data." },
       "bundleIdentifier": "com.mikhailnekrasov.familybudget"
     },
     "android": {
@@ -25,6 +27,7 @@
       "favicon": "./assets/images/favicon.png"
     },
     "plugins": [
+      "expo-apple-authentication",
       "expo-router",
       [
         "expo-splash-screen",
@@ -37,12 +40,12 @@
             "backgroundColor": "#111722"
           },
           "ios": {
-            "image": "./assets/images/panda-native-splash.png",
+            "image": "./assets/images/bears-background.png",
             "backgroundColor": "#F5F6F9",
             "resizeMode": "cover",
             "enableFullScreenImage_legacy": true,
             "dark": {
-              "image": "./assets/images/panda-native-splash-dark.png",
+              "image": "./assets/images/bears-background-dark.png",
               "backgroundColor": "#111722"
             }
           }

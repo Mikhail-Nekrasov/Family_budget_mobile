@@ -40,13 +40,14 @@ export default function TransferHistoryScreen() {
   const [editingTransfer, setEditingTransfer] = useState<TransferHistoryItem | null>(null);
   const saving = useRef(false);
   const requestId = useRef(0);
+  const [deletedIds, setDeletedIds] = useState<ReadonlySet<string>>(() => new Set());
   const [transfers, setTransfers] = useState<TransferHistoryItem[]>([]);
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading');
   const palette = { card: colors.surface, text: colors.textPrimary, muted: colors.textSecondary, line: colors.border, accent: colors.accent };
 
   const loadTransfers = useCallback(async () => {
     const request = ++requestId.current;
-    setStatus('loading');
+    setStatus((current) => current === 'ready' ? current : 'loading');
 
     try {
       const [rows, current, archived] = await Promise.all([
@@ -66,8 +67,7 @@ export default function TransferHistoryScreen() {
       console.warn('Failed to load transfer history', error);
       if (request !== requestId.current) return;
 
-      setTransfers([]);
-      setStatus('error');
+      setStatus((current) => current === 'ready' ? current : 'error');
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps -- An applied download refreshes the focused query.
   }, [downloadRevision, database, query]);
@@ -80,11 +80,12 @@ export default function TransferHistoryScreen() {
   const { snapshots, includesPersonal, failed: groupFailed } = useGroupSummary();
   const history = mergeGroupTransfers(includesPersonal ? transfers : [], snapshots,
     { ...summaryBounds(periodBounds(period)), accountIds });
+  const visibleTransfers = history.transfers.filter(({ syncId }) => !deletedIds.has(syncId));
   const availableAccounts = mergeSummary({
     ...EMPTY_SUMMARY, accounts: includesPersonal ? accounts : [],
   }, snapshots, { types: [] }).accounts;
   const accountOptions = new Map(availableAccounts.filter((account) => account.filterAvailable !== false).map((account) => [account.syncId, accountFilterOption(account)]));
-  for (const transfer of history.transfers) {
+  for (const transfer of visibleTransfers) {
     if (transfer.fromAccountSyncId && !availableAccounts.some((account) => account.syncId === transfer.fromAccountSyncId)) {
       accountOptions.set(transfer.fromAccountSyncId, { id: transfer.fromAccountSyncId, name: transfer.fromName });
     }
@@ -115,14 +116,14 @@ export default function TransferHistoryScreen() {
           />
         </View>
         <FlatList
-          data={status === 'ready' ? history.transfers : []}
+          data={status === 'ready' ? visibleTransfers : []}
           keyExtractor={(transfer) => transfer.syncId}
           contentContainerStyle={styles.content}
           showsVerticalScrollIndicator={false}
           renderItem={({ item }) => (
             <TransferHistoryCard
               transfer={item}
-              onPress={history.personal.has(item.syncId) ? () => setEditingTransfer(item) : undefined}
+              onPress={(history.personal.has(item.syncId) || item.groupScope || item.retained) ? () => setEditingTransfer(item) : undefined}
             />
           )}
           ListEmptyComponent={status === 'loading' ? (
@@ -163,7 +164,12 @@ export default function TransferHistoryScreen() {
                   toId: editingTransfer.toAccountSyncId,
                 }}
                 onSavingChange={(value) => { saving.current = value; }}
-                onSaved={async () => {
+                onSaved={async (deletedSyncId) => {
+                  if (deletedSyncId) {
+                    setDeletedIds((current) => new Set(current).add(deletedSyncId));
+                    setEditingTransfer(null);
+                    return;
+                  }
                   await loadTransfers();
                   setEditingTransfer(null);
                 }}

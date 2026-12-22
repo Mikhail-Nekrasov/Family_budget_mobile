@@ -25,7 +25,14 @@ function TransferAccountBadge({
 }) {
   return (
     <View style={styles.accountIcon}>
-      <IconBadge kind="account" iconKey={iconKey} color={iconColor} size={32} />
+      {iconKey === 'lockedAccount' ? (
+        <View style={{ width: 32, height: 32, borderRadius: 10, alignItems: 'center', justifyContent: 'center', backgroundColor: badgeColor }}>
+          <Svg width={22} height={22} viewBox="0 0 24 24">
+            <Path d="M13 19H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v3M3 9h18M6 15h3M16 15v-1a2 2 0 0 1 4 0v1M15 15h6v6h-6z"
+              fill="none" stroke={textColor} strokeWidth={1.5} strokeLinecap="round" strokeLinejoin="round" />
+          </Svg>
+        </View>
+      ) : <IconBadge kind="account" iconKey={iconKey} color={iconColor} size={32} />}
       <OperationAuthorBadge id={authorId} name={authorName} />
       {archived && (
         <View style={[styles.archiveBadge, { backgroundColor: badgeColor, borderColor: badgeColor }]}>
@@ -54,7 +61,7 @@ export function TransferHistoryCard({
   const debit = transfer.disclosedDirection === 'INCOMING' ? null
     : formatMoney(transfer.amountMinor, transfer.sourceCurrencyCode, locale);
   const crossCurrency = transfer.sourceCurrencyCode !== transfer.targetCurrencyCode;
-  const credit = crossCurrency || transfer.disclosedDirection === 'INCOMING'
+  const credit = crossCurrency || transfer.participant || transfer.disclosedDirection === 'INCOMING'
     ? formatMoney(transfer.targetAmountMinor, transfer.targetCurrencyCode, locale)
     : null;
   const rate = crossCurrency
