@@ -1,7 +1,8 @@
+import { showAlert } from '@/components/show-alert';
 import { useOffline } from '@/hooks/use-offline';
 import { useLocalSearchParams, usePreventRemove, useRouter } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
-import { Alert, Pressable, ScrollView, Text, View } from 'react-native';
+import { Pressable, ScrollView, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { ApiError } from '@/api/api-error';
@@ -93,7 +94,7 @@ export function AssignOwnerForm({ fromAccount }: { fromAccount: boolean }) {
     } catch (error) {
       const history = remove && error instanceof ApiError && error.status === 409;
       if (history) setCanDelete(false);
-      Alert.alert(remove ? labels.delete : labels.archive,
+      showAlert(remove ? labels.delete : labels.archive,
         history ? labels.deleteHistory : remove ? labels.deleteError : labels.archiveError);
     } finally {
       pending.current = false;
@@ -103,7 +104,7 @@ export function AssignOwnerForm({ fromAccount }: { fromAccount: boolean }) {
   }
 
   function confirmGroupAction(remove: boolean) {
-    Alert.alert(remove ? labels.deleteConfirmation : labels.confirmArchive,
+    showAlert(remove ? labels.deleteConfirmation : labels.confirmArchive,
       remove ? undefined : labels.archiveConfirmation, [
         { text: translations.common.cancel, style: 'cancel' },
         { text: translations.common.confirmAction, style: 'destructive', onPress: () => void finishGroup(remove) },
@@ -155,7 +156,7 @@ export function AssignOwnerForm({ fromAccount }: { fromAccount: boolean }) {
         </ScrollView>
         <View style={formStyles.actions}>
           <AppButton title={labels.assignAndLeave} nativeGlass variant="primaryDanger" disabled={offline || selected === undefined || busy}
-            loading={busy && !finishing} onPress={() => Alert.alert(labels.assignAndLeaveConfirm, undefined, [
+            loading={busy && !finishing} onPress={() => showAlert(labels.assignAndLeaveConfirm, undefined, [
               { text: translations.common.cancel, style: 'cancel' },
               { text: translations.common.confirmAction, style: 'destructive', onPress: () => { void save(); } },
             ])} />

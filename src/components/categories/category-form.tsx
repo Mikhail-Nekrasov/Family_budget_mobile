@@ -1,9 +1,9 @@
+import { showAlert } from '@/components/show-alert';
 import { useThemeColors } from '@/hooks/use-theme-colors';
 import { FormHeader } from '@/components/form-header';
 import { useSQLiteContext } from 'expo-sqlite';
 import { useEffect, useRef, useState, type ComponentRef } from 'react';
 import {
-  Alert,
   KeyboardAvoidingView,
   Platform,
   ScrollView,
@@ -166,7 +166,7 @@ export function CategoryForm({
     try {
       if (category && name.trim() !== getCategoryName(category, language)) {
         const approved = await new Promise<boolean>((resolve) => {
-          Alert.alert(
+          showAlert(
             '',
             category.defaultKey === null
               ? translations.categories.categoryRenameWarning
@@ -239,7 +239,7 @@ export function CategoryForm({
     if (canDelete !== true || savingRef.current) {
       return;
     }
-    Alert.alert(translations.categories.categoryDeleteConfirmation, undefined, [
+    showAlert(translations.categories.categoryDeleteConfirmation, undefined, [
       { text: translations.common.cancel, style: 'cancel' },
       {
         text: translations.common.confirmAction,

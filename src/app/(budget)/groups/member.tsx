@@ -1,3 +1,4 @@
+import { showAlert } from '@/components/show-alert';
 import { useOffline } from '@/hooks/use-offline';
 import { displayedAccount, SharedAccountDetails } from '@/components/accounts/shared-account-details';
 import { ApiError } from '@/api/api-error';
@@ -8,7 +9,7 @@ import { importLocalSharedAccountDisplay } from '@/services/shared-account-displ
 import { getCurrencySymbol } from '@/utils/format-money';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback, useRef, useState } from 'react';
-import { Alert, ScrollView, Text, View } from 'react-native';
+import { ScrollView, Text, View } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { getGroup, getMyOperationPermissions, type OperationPermissions, groupMembers, removeGroupMember, sharedAccounts, type SharedAccount } from '@/api/api-groups';
@@ -68,7 +69,7 @@ export default function GroupMemberScreen() {
         setSelected({ share, rights });
       }
     } catch {
-      if (mounted.current) Alert.alert(share.name, labels.memberLoadError);
+      if (mounted.current) showAlert(share.name, labels.memberLoadError);
     } finally {
       setOpening(false);
     }
@@ -142,7 +143,7 @@ export default function GroupMemberScreen() {
       await withBudgetSession(userId, (headers) => removeGroupMember(groupId, memberId, headers));
       router.back();
     } catch {
-      Alert.alert(labels.member, labels.removeMemberError, [{ text: translations.common.ok }]);
+      showAlert(labels.member, labels.removeMemberError, [{ text: translations.common.ok }]);
     } finally {
       pending.current = false;
       setSaving(false);
@@ -150,7 +151,7 @@ export default function GroupMemberScreen() {
   }
 
   function confirmRemoval() {
-    Alert.alert(labels.removeMemberConfirm, undefined, [
+    showAlert(labels.removeMemberConfirm, undefined, [
       { text: translations.common.cancel, style: 'cancel' },
       { text: translations.common.confirmAction, style: 'destructive', onPress: () => { void remove(); } },
     ]);

@@ -3,6 +3,11 @@ import { fetch } from 'expo/fetch';
 import { ApiError } from '@/api/api-error';
 import { API_BASE_URL, API_TIMEOUT_MS } from '@/config/api';
 
+let appLanguage = 'en';
+export function setRequestLanguage(language: string) {
+  appLanguage = language;
+}
+
 type ApiRequestOptions = {
   method?: 'GET' | 'POST' | 'PUT' | 'DELETE';
   credentials?: 'include' | 'omit';
@@ -33,6 +38,10 @@ export async function apiRequest(
 
   const headers = new Headers(options.headers);
   headers.set('Accept', 'application/json');
+  if (path.startsWith('/api/auth/')) {
+    headers.set('X-App-Language', appLanguage);
+    headers.set('X-UTC-Offset-Minutes', String(-new Date().getTimezoneOffset()));
+  }
 
   if (
     options.body !== undefined &&

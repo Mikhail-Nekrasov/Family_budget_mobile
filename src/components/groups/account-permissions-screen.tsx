@@ -1,3 +1,4 @@
+import { showAlert } from '@/components/show-alert';
 import { useOffline } from '@/hooks/use-offline';
 import { useSQLiteContext } from 'expo-sqlite';
 import { restoreAccount } from '@/repositories/account-repository';
@@ -8,7 +9,7 @@ import type { ShareSelection } from '@/services/personal-account-sharing';
 import { AppButton } from '@/components/app-button';
 import { randomUUID } from 'expo-crypto';
 import { useEffect, useRef, useState } from 'react';
-import { Alert, ScrollView, Text, View } from 'react-native';
+import { ScrollView, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { closePersonalShare, getGroup, getOperationPermissions, groupMembers, openPersonalShare, saveSharedBalanceVisibility, setOperationPermissions, type Group, type GroupMember, type OperationPermissions, type SharedAccount } from '@/api/api-groups';
@@ -144,7 +145,7 @@ export function AccountPermissionsScreen({ groupId, accountId, accountName, incl
       await restoreAccount(db, personalAccount.syncId);
       onRestored({ ...personalAccount, archivedAt: null });
     } catch {
-      Alert.alert(translations.common.error, translations.accounts.accountActionError);
+      showAlert(translations.common.error, translations.accounts.accountActionError);
       return;
     } finally {
       pending.current = false;
@@ -158,7 +159,7 @@ export function AccountPermissionsScreen({ groupId, accountId, accountName, incl
 
   function confirmSave() {
     if (personalAccount && (actualShare.current?.accessGranted ?? actualShare.current?.active) && !granted) {
-      Alert.alert(translations.sharing.confirmRevoke, translations.sharing.closeWarning, [
+      showAlert(translations.sharing.confirmRevoke, translations.sharing.closeWarning, [
         { text: translations.common.cancel, style: 'cancel' },
         { text: translations.common.confirmAction, style: 'destructive', onPress: () => { void save(); } },
       ]);
@@ -172,7 +173,7 @@ export function AccountPermissionsScreen({ groupId, accountId, accountName, incl
       setDraftHistory(false);
       return;
     }
-    Alert.alert(translations.sharing.confirmReveal, translations.sharing.historyWarning, [
+    showAlert(translations.sharing.confirmReveal, translations.sharing.historyWarning, [
       { text: translations.common.cancel, style: 'cancel' },
       { text: translations.common.confirmAction, onPress: () => setDraftHistory(true) },
     ]);

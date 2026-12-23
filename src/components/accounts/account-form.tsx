@@ -1,3 +1,4 @@
+import { showAlert } from '@/components/show-alert';
 import { readGroupCache } from '@/services/group-snapshot-cache';
 import { useOffline } from '@/hooks/use-offline';
 import type { OperationPermissions } from '@/api/api-groups';
@@ -7,7 +8,6 @@ import { FormHeader } from '@/components/form-header';
 import { useSQLiteContext } from 'expo-sqlite';
 import { useEffect, useRef, useState, type ComponentRef } from 'react';
 import {
-  Alert,
   BackHandler,
   Keyboard,
   KeyboardAvoidingView,
@@ -267,7 +267,7 @@ export function AccountForm({ account, onSaved, onCancel, sharedView }: Props) {
     } catch (error) {
       console.warn('Failed to change account', error);
 
-      Alert.alert(
+      showAlert(
         translations.common.error,
         translations.accounts.accountActionError,
       );
@@ -305,7 +305,7 @@ export function AccountForm({ account, onSaved, onCancel, sharedView }: Props) {
       await changeAccount('archive');
     } catch (error) {
       console.warn('Failed to check account sharing', error);
-      Alert.alert(translations.common.error, translations.accounts.accountActionError);
+      showAlert(translations.common.error, translations.accounts.accountActionError);
     } finally {
       setCheckingShares(false);
     }
@@ -316,7 +316,7 @@ export function AccountForm({ account, onSaved, onCancel, sharedView }: Props) {
       return;
     }
 
-    Alert.alert(
+    showAlert(
       translations.accounts.deleteAccountConfirmation(account.name),
       undefined,
       [

@@ -1,6 +1,6 @@
 {
   "expo": {
-    "name": "Family_budget_mobile",
+    "name": "Family Budget",
     "slug": "Family_budget_mobile",
     "version": "1.0.0",
     "orientation": "portrait",
@@ -9,8 +9,14 @@
     "userInterfaceStyle": "automatic",
     "ios": {
       "usesAppleSignIn": true,
+      "associatedDomains": [
+        "webcredentials:pandabudget.app"
+      ],
       "icon": "./assets/images/panda-app-icon.png",
-      "infoPlist": { "NSFaceIDUsageDescription": "Unlock Family Budget and protect your financial data." },
+      "infoPlist": {
+        "CFBundleDisplayName": "Family Budget",
+        "NSFaceIDUsageDescription": "Unlock Family Budget and protect your financial data."
+      },
       "bundleIdentifier": "com.mikhailnekrasov.familybudget"
     },
     "android": {
@@ -54,7 +60,8 @@
       "expo-sqlite",
       "expo-image",
       "expo-status-bar",
-      "expo-web-browser"
+      "expo-web-browser",
+      "expo-secure-store"
     ],
     "experiments": {
       "typedRoutes": true,

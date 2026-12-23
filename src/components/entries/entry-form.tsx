@@ -1,3 +1,4 @@
+import { showAlert } from '@/components/show-alert';
 import { isDeletedUser } from '@/utils/deleted-user';
 import { correctRetained } from '@/services/retained-operation';
 import { useOffline } from '@/hooks/use-offline';
@@ -18,7 +19,6 @@ import { useSQLiteContext } from 'expo-sqlite';
 import { type ComponentRef, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
-  Alert,
   Keyboard,
   KeyboardAvoidingView,
   Platform,
@@ -726,7 +726,7 @@ export function EntryForm({
       return;
     }
 
-    Alert.alert(translations.entries.deleteEntryConfirmation(entry.title), undefined, [
+    showAlert(translations.entries.deleteEntryConfirmation(entry.title), undefined, [
       { text: translations.common.cancel, style: 'cancel' },
       {
         text: translations.common.confirmAction,

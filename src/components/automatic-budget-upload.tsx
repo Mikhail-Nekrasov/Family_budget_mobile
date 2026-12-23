@@ -1,10 +1,13 @@
+import { showAlert } from '@/components/show-alert';
+import { flushMailLanguage } from '@/api/mail-language';
+import { refreshAccount } from '@/api/account-profile';
 import { syncGroupCache } from '@/services/group-snapshot-cache';
 import { listPreferenceConflicts, resolvePreferenceConflict, syncBudgetPreferences } from '@/services/budget-preferences';
 import { usePathname, useRouter } from 'expo-router';
 import { getOffline, recheckNetwork, subscribeToNetwork } from '@/hooks/use-offline';
 import { useSQLiteContext } from 'expo-sqlite';
 import { useCallback, useEffect, useRef, useState, type PropsWithChildren } from 'react';
-import { Alert, AppState } from 'react-native';
+import { AppState } from 'react-native';
 
 import { ApiError } from '@/api/api-error';
 import { useLanguage } from '@/hooks/use-language';
@@ -95,6 +98,7 @@ export function AutomaticBudgetUpload({ children }: PropsWithChildren) {
       if (manuallyRequested) showPhase('downloading');
       return withBudgetSession(userId, async (headers) => {
         if (!connected() || resolving) return 'complete';
+        void flushMailLanguage(userId, headers);
         if (state === 'ready') {
           stage = 'upload';
           showPhase('uploading');
@@ -127,6 +131,7 @@ export function AutomaticBudgetUpload({ children }: PropsWithChildren) {
             if (__DEV__) console.warn('[BudgetSync] Group cache refresh failed', error);
           }
           if (!connected()) return 'complete';
+          void refreshAccount(userId).catch(() => undefined);
           stage = 'reconcile';
           const hasConflicts = (await reloadConflicts()).length > 0;
           const afterDownload = await getBudgetUploadState(database);
@@ -142,7 +147,7 @@ export function AutomaticBudgetUpload({ children }: PropsWithChildren) {
       if (wasManual && online && active && (error instanceof TypeError
         || (error instanceof Error && error.message === 'Request timed out')
         || (error instanceof ApiError && error.status >= 500))) {
-        Alert.alert(syncMessages.current.serverUnavailable);
+        showAlert(syncMessages.current.serverUnavailable);
       }
       if (!online) {
         showPhase('offline');
@@ -234,13 +239,13 @@ export function AutomaticBudgetUpload({ children }: PropsWithChildren) {
         if (!active) return;
         if (offline) {
           showPhase('offline');
-          Alert.alert(syncMessages.current.noInternet);
+          showAlert(syncMessages.current.noInternet);
           return;
         }
         manuallyRequested = true;
         wakeSync.current?.();
       } catch {
-        if (active) Alert.alert(syncMessages.current.serverUnavailable);
+        if (active) showAlert(syncMessages.current.serverUnavailable);
       } finally {
         checking = false;
         if (active) setCheckingNetwork(false);
@@ -276,7 +281,7 @@ export function AutomaticBudgetUpload({ children }: PropsWithChildren) {
     if (ids.every((id) => notified.current.has(id))) return;
     for (const id of ids) notified.current.add(id);
     const text = translations.synchronization.page;
-    Alert.alert(text.alertTitle, text.alertBody, [
+    showAlert(text.alertTitle, text.alertBody, [
       { text: text.later, style: 'cancel' },
       { text: text.resolve, onPress: () => router.push('/settings/synchronization') },
     ]);

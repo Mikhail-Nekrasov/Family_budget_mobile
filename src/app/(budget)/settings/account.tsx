@@ -1,6 +1,8 @@
+import { showAlert, wholeWords } from '@/components/show-alert';
+import { refreshAccount, useAccountProfile } from '@/api/account-profile';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
-import { Alert, Image, Keyboard, Pressable, ScrollView, Switch, Text, TextInput, useWindowDimensions, View } from 'react-native';
+import { Image, Keyboard, Platform, Pressable, ScrollView, Switch, Text, TextInput, useWindowDimensions, View } from 'react-native';
 import { getPandaFrame, SPLASH_FRAME } from '@/components/login-pandas';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { apiRequest } from '@/api/api-client';
@@ -21,12 +23,6 @@ import { useLanguage } from '@/hooks/use-language';
 import { useOffline } from '@/hooks/use-offline';
 import { useThemeColors } from '@/hooks/use-theme-colors';
 
-type Profile = {
-  apple: boolean; appleOnly: boolean;
-  email: string | null; registeredAt: string | null;
-  groups: { id: number; name: string }[];
-  devices: { id: string; name: string; current: boolean; lastSeen: string }[];
-};
 type Purpose = 'password' | 'email' | 'newEmail' | 'delete';
 type Page = 'appleLink' | 'main' | 'devices' | 'lock' | 'deleteIntro' | 'leaveAll' | 'owners' | 'form' | 'code';
 
@@ -53,7 +49,7 @@ export default function SecurityScreen() {
   const offline = useOffline();
   const c = useThemeColors();
   const { locale, translations: { auth: a, security: s, common } } = useLanguage();
-  const [profile, setProfile] = useState<Profile>();
+  const profile = useAccountProfile(user?.userId);
   const [page, setPage] = useState<Page>('main');
   const [purpose, setPurpose] = useState<Purpose>('password');
   const [archiveApproved, setArchiveApproved] = useState(false);
@@ -61,6 +57,7 @@ export default function SecurityScreen() {
   const [next, setNext] = useState('');
   const [confirmation, setConfirmation] = useState('');
   const [email, setEmail] = useState('');
+  const [editor, setEditor] = useState<'email' | 'password' | null>(null);
   const [id, setId] = useState('');
   const [code, setCode] = useState('');
   const [proof, setProof] = useState('');
@@ -69,7 +66,7 @@ export default function SecurityScreen() {
   const [saved, setSaved] = useState(false);
   useEffect(() => {
     if (!saved) return;
-    const timer = setTimeout(() => setSaved(false), 2500);
+    const timer = setTimeout(() => setSaved(false), 5000);
     return () => clearTimeout(timer);
   }, [saved]);
   const [timeout, setTimeoutValue] = useState(() => privacy?.timeout() ?? -1);
@@ -77,18 +74,19 @@ export default function SecurityScreen() {
   const [time, setTime] = useState(Date.now);
   const wait = Math.max(0, Math.ceil((deadline - time) / 1000));
   const userId = user?.userId;
-  const refresh = useCallback(async () => {
+  const refresh = useCallback(async (force = true) => {
     if (!userId || offline) return;
     try {
-      const result = await withBudgetSession(userId, () => apiRequest('/api/auth/security'));
-      const updated = result as Profile;
-      setProfile(updated);
+      const updated = await refreshAccount(userId, force);
       if (updated.groups.length === 0) {
         setPage(current => current === 'owners' || current === 'leaveAll' ? 'form' : current);
       }
-    } catch { setError(a.failed); }
-  }, [a.failed, userId, offline, withBudgetSession]);
-  useFocusEffect(useCallback(() => { void refresh(); }, [refresh]));
+    } catch { setError(a.serverUnavailable); }
+  }, [a.serverUnavailable, userId, offline]);
+  const missing = !profile;
+  useFocusEffect(useCallback(() => {
+    if (missing || page === 'devices' || page === 'leaveAll') void refresh(false);
+  }, [missing, page, refresh]));
   useEffect(() => {
     if (!deadline) return;
     const timer = setInterval(() => {
@@ -104,11 +102,13 @@ export default function SecurityScreen() {
     setCode(''); setEmail(''); setId(''); setProof('');
   }
   function begin(action: Purpose) {
-    setError(''); setPurpose(action); setArchiveApproved(false);
+    setEditor(null); setError(''); setPurpose(action); setArchiveApproved(false);
     setPage(action === 'delete' && profile?.groups.length ? 'owners' : 'form');
   }
   function confirm(title: string, action: () => void) {
-    Alert.alert(title, undefined, [{ text: a.cancel, style: 'cancel' }, { text: common.confirmAction, onPress: action }]);
+    const end = title.indexOf('?') + 1;
+    const split = title === s.warning && end > 0 && end < title.length;
+    showAlert(split ? title.slice(0, end) : title, split ? title.slice(end).trim() : undefined, [{ text: a.cancel, style: 'cancel' }, { text: common.confirmAction, onPress: action }]);
   }
   async function run(work: () => Promise<void>, sendingCode = false) {
     if (busy) return;
@@ -132,12 +132,13 @@ export default function SecurityScreen() {
         return;
       }
       const errors: Record<string, string> = {
+        APPLE_UNAVAILABLE: a.appleUnavailable, EMAIL_STATUS_UNKNOWN: a.deliveryUnknown,
         APPLE_INVALID: a.retryApple, APPLE_CONFLICT: a.appleConflict,
-        COMMON_PASSWORD: s.commonPassword, BREACHED_PASSWORD: s.breached, WRONG_PASSWORD: a.credentials,
-        REUSED_PASSWORD: s.different, INVALID_CODE: a.invalidCode, EMAIL_USED: a.registrationConflict,
+        COMMON_PASSWORD: s.commonPassword, BREACHED_PASSWORD: s.breached, WRONG_PASSWORD: a.wrongPassword,
+        REUSED_PASSWORD: s.different, INVALID_CODE: a.invalidCode, EMAIL_USED: a.emailUsed,
         EMAIL_REQUIRED: s.needEmail, 'Enter a valid email address': a.invalidEmail,
       };
-      setError(e instanceof ApiError ? e.status === 429 ? s.wait : errors[e.message] ?? a.failed : a.failed);
+      setError(e instanceof ApiError ? e.status === 429 ? s.wait : errors[e.message] ?? (e.status >= 500 ? a.serverUnavailable : a.failed) : a.serverUnavailable);
     } finally { setBusy(false); }
   }
   function post(path: string, data: object) {
@@ -176,6 +177,10 @@ export default function SecurityScreen() {
     }));
   }
   function send() {
+    if (purpose === 'email' && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
+      setError(a.invalidEmail);
+      return;
+    }
     void run(async () => {
       if (appleEmail) {
         if (!userId) return;
@@ -230,6 +235,8 @@ export default function SecurityScreen() {
   const appleEmail = !!profile?.apple && purpose === 'email';
   const appleDelete = !!profile?.apple && purpose === 'delete';
   const blocked = profile?.appleOnly || !profile?.email || profile.email.endsWith('@privaterelay.appleid.com');
+  // Keep the destination out of the native password AutoFill group on iOS.
+  const separateInputs = Platform.OS === 'ios' && purpose === 'email' && !appleEmail;
   const labels = { password: profile?.appleOnly ? a.createPassword : s.changePassword, email: s.changeEmail, newEmail: s.newEmail, delete: s.remove };
   const title = page === 'appleLink' ? a.linkApple : page === 'main' ? s.account : page === 'devices' ? s.devices : page === 'lock' ? s.lock
     : page === 'leaveAll' ? s.leaveAll : page === 'deleteIntro' ? s.remove
@@ -266,7 +273,7 @@ export default function SecurityScreen() {
             <AppButton key={item} nativeGlass rightIcon={item === 'password' ? 'key' : 'envelope'} title={labels[item]} disabled={disabled || !profile?.email || (!available && (item === 'email' ? profile.apple : profile.appleOnly))} onPress={() => begin(item)} />)}
           {available && profile && <AppButton nativeGlass rightIcon={profile.apple ? 'unlinkApple' : 'linkApple'} title={profile.apple ? a.unlinkApple : a.linkApple}
             disabled={disabled || !profile.email || (profile.apple && blocked)}
-            onPress={() => profile.apple ? confirm(a.unlinkApple + '?', () => manageApple('unlink')) : setPage('appleLink')} />}
+            onPress={() => profile.apple ? confirm(a.unlinkQuestion, () => manageApple('unlink')) : setPage('appleLink')} />}
           {profile?.apple && blocked && <Text style={{ color }}>{a.unlinkHint}</Text>}
           <AppButton nativeGlass rightIcon="devices" title={s.devices} disabled={disabled || !profile} onPress={() => setPage('devices')} />
           {privacy && <AppButton nativeGlass rightIcon="appLock" title={s.lock} onPress={() => setPage('lock')} />}
@@ -279,10 +286,12 @@ export default function SecurityScreen() {
           </View>)}
         </>}
         {page === 'lock' && <>
-          <View style={{ flexDirection:'row', alignItems:'center', justifyContent:'space-between' }}>
-            <Text style={{ color }}>{s.lock}</Text>
-            <Switch value={timeout >= 0} disabled={busy} onValueChange={v => configure(v ? 0 : -1)} />
+          <View style={{ backgroundColor: c.surface, padding: 15, borderRadius: 16,
+            flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+            <Text style={{ color, fontSize: 16, flex: 1 }}>{s.faceOnLaunch}</Text>
+            <Switch accessibilityLabel={s.faceOnLaunch} value={timeout >= 0} disabled={busy} onValueChange={v => configure(v ? 0 : -1)} />
           </View>
+          {timeout >= 0 && <Text style={{ color, fontWeight: '600' }}>{s.lockAfter}</Text>}
           {timeout >= 0 && [0,60,300,900].map(seconds =>
             <AppButton key={seconds} nativeGlass variant={timeout === seconds ? 'primary' : 'default'}
               title={seconds ? seconds / 60 + ' ' + s.minutes : s.now} disabled={busy} onPress={() => configure(seconds)} />)}
@@ -307,12 +316,31 @@ export default function SecurityScreen() {
           <AppButton nativeGlass variant="primary" loading={busy} rightIcon="linkApple" title={a.linkApple}
             disabled={disabled || !password} onPress={() => manageApple('link')} />
         </>}
-        {page === 'form' && <>
-          {purpose === 'delete' && <Text style={card}>{s.warning}</Text>}
-          {!!profile?.email && <Text style={card}>{profile.email}</Text>}
-          {purpose === 'email' && <TextInput value={email} placeholder={s.newEmail} placeholderTextColor={c.textSecondary}
-            keyboardType="email-address" autoCapitalize="none" autoCorrect={false} style={card} onChangeText={setEmail} editable={!busy} />}
-          {!creation && !appleDelete && !appleEmail && <PasswordField label={s.current} value={password} change={setPassword} disabled={busy} current />}
+        {(page === 'form' || (page === 'code' && purpose === 'password')) && (
+          <View style={{ display: page === 'form' ? 'contents' : 'none' }}>
+          {purpose === 'delete' && <Text android_hyphenationFrequency="none" style={card}>{wholeWords(s.warning)}</Text>}
+          {!!profile?.email && <TextInput accessibilityLabel={a.email} readOnly autoComplete="username"
+            keyboardType="email-address" autoCapitalize="none" autoCorrect={false} style={card} value={profile.email} />}
+          {purpose === 'email' && (separateInputs && editor !== 'email' ? (
+            <Pressable accessibilityRole="button" accessibilityLabel={s.newEmail}
+              accessibilityValue={{ text: email }} disabled={busy} onPress={() => setEditor('email')}>
+              <Text numberOfLines={1} style={[card, { color: email ? color : c.textSecondary }]}>
+                {email || s.newEmail}
+              </Text>
+            </Pressable>
+          ) : (
+            <TextInput key="new-email" value={email} accessibilityLabel={s.newEmail}
+              placeholder={s.newEmail} placeholderTextColor={c.textSecondary}
+              keyboardType="email-address" autoComplete="email" autoFocus={separateInputs}
+              autoCapitalize="none" autoCorrect={false} style={card} editable={!busy}
+              onSubmitEditing={separateInputs ? () => setEditor('password') : undefined}
+              onChangeText={setEmail} />
+          ))}
+          {!creation && !appleDelete && !appleEmail && (
+            <PasswordField label={s.current} value={password} change={setPassword} disabled={busy} current
+              activate={separateInputs && editor === 'email' ? () => setEditor('password') : undefined}
+              autoFocus={separateInputs && editor === 'password'} />
+          )}
           {purpose === 'password' && <>
             <PasswordField label={s.newPassword} value={next} change={setNext} disabled={busy} />
             <Strength password={next} />
@@ -334,7 +362,8 @@ export default function SecurityScreen() {
             <AppButton nativeGlass variant="primary" loading={busy} rightIcon="sendCode" title={a.sendCode}
             disabled={disabled || (appleEmail ? !available : !password) || invalid || (purpose === 'email' && !email.trim())} onPress={send} />
           )}
-        </>}
+          </View>
+        )}
         {page === 'code' && <>
           <Text style={card}>{purpose === 'newEmail' ? email : profile?.email}</Text>
           <TextInput placeholder={a.verificationCode} placeholderTextColor={c.textSecondary} autoComplete="one-time-code"

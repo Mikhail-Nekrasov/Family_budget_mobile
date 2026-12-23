@@ -150,9 +150,9 @@ export default function SettingsScreen() {
               style={({ pressed }) => [styles.setting, {
                 backgroundColor: colors.surface, borderColor: colors.border, opacity: pressed ? 0.75 : 1,
               }]}>
-              <Text style={[styles.label, { color: colors.textPrimary }]}>{translations.synchronization.page.title}</Text>
+              <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75} style={[styles.label, { color: colors.textPrimary }]}>{translations.synchronization.page.title}</Text>
               {sync.phase === 'synced' && (
-                <Text numberOfLines={1} adjustsFontSizeToFit style={[styles.value, { color: colors.textSecondary, maxWidth: '52%' }]}>
+                <Text numberOfLines={1} adjustsFontSizeToFit style={[styles.value, { color: colors.textSecondary, maxWidth: '47%', flexShrink: 1 }]}>
                   {syncLabel}{checkedAt ? ` ${checkedAt}` : ''}
                 </Text>
               )}

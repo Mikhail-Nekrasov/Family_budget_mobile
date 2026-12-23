@@ -1,3 +1,4 @@
+import { showAlert } from '@/components/show-alert';
 import { useOffline } from '@/hooks/use-offline';
 import { useBudgetSyncStatus } from '@/hooks/use-budget-download-revision';
 import { useSQLiteContext } from 'expo-sqlite';
@@ -7,7 +8,7 @@ import { getAccounts } from '@/repositories/account-repository';
 import { savePersonalShares, type ShareSelection } from '@/services/personal-account-sharing';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
-import { Alert, KeyboardAvoidingView, Platform, ScrollView, Text, TextInput, View } from 'react-native';
+import { KeyboardAvoidingView, Platform, ScrollView, Text, TextInput, View } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { createGroup, getGroup, groupMembers, leaveGroup, updateGroup } from '@/api/api-groups';
@@ -112,7 +113,7 @@ export default function NewGroupScreen() {
             setIsOwner(true);
             setCanEditGroup(true);
             setSharingVisible(true);
-            Alert.alert(translations.sharing.title, translations.sharing.createPartial,
+            showAlert(translations.sharing.title, translations.sharing.createPartial,
               [{ text: translations.common.ok }]);
             return;
           }
@@ -125,7 +126,7 @@ export default function NewGroupScreen() {
       router.back();
     } catch (error) {
       const message = editId !== undefined ? labels.editError : error instanceof ApiError && error.status === 403 ? labels.subscriptionRequired : labels.createError;
-      Alert.alert(title, message, [{ text: translations.common.ok }]);
+      showAlert(title, message, [{ text: translations.common.ok }]);
     } finally {
       pending.current = false;
       setSaving(false);
@@ -141,7 +142,7 @@ export default function NewGroupScreen() {
       refreshBudget();
       router.dismissTo('/groups');
     } catch {
-      Alert.alert(labels.leave, labels.leaveError, [{ text: translations.common.ok }]);
+      showAlert(labels.leave, labels.leaveError, [{ text: translations.common.ok }]);
     } finally {
       pending.current = false;
       setSaving(false);
@@ -149,7 +150,7 @@ export default function NewGroupScreen() {
   }
 
   function confirmLeave() {
-    Alert.alert(labels.leaveConfirm, undefined, [
+    showAlert(labels.leaveConfirm, undefined, [
       { text: translations.common.cancel, style: 'cancel' },
       { text: translations.common.confirmAction, style: 'destructive', onPress: () => { void leave(); } },
     ]);

@@ -1,3 +1,4 @@
+import { showAlert } from '@/components/show-alert';
 import { useOffline } from '@/hooks/use-offline';
 import { rememberMemberPreview } from '@/services/group-member-preview';
 import { useSQLiteContext } from 'expo-sqlite';
@@ -8,7 +9,7 @@ import { FormScreen } from '@/components/form-screen';
 import { AccountPermissionsScreen } from '@/components/groups/account-permissions-screen';
 import { Stack, useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback, useRef, useState } from 'react';
-import { Alert, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { archiveGroup, deleteGroup, getGroup, getGroupPreference, groupMembers, listOwnedGroupAccounts, saveGroupPreference, sharedAccounts, type Group, type GroupMember, type SharedAccount } from '@/api/api-groups';
@@ -120,7 +121,7 @@ export default function GroupScreen() {
       }
     } catch {
       analyticsRequested.current = undefined;
-      Alert.alert(labels.includeInSummary, labels.editError);
+      showAlert(labels.includeInSummary, labels.editError);
     } finally {
       analyticsPending.current = false;
       setOptimisticAnalytics(undefined);
@@ -145,7 +146,7 @@ export default function GroupScreen() {
       publishBudgetMutation(database);
       router.dismissTo({ pathname: '/groups', params: { tab: archived ? 'active' : 'archived', changed: String(Date.now()) } });
     } catch {
-      Alert.alert(archived ? labels.archive : labels.restore, labels.archiveError, [{ text: translations.common.ok }]);
+      showAlert(archived ? labels.archive : labels.restore, labels.archiveError, [{ text: translations.common.ok }]);
     } finally {
       pending.current = false;
       setBusy(false);
@@ -153,7 +154,7 @@ export default function GroupScreen() {
   }
 
   function confirmArchiveGroup() {
-    Alert.alert(labels.confirmArchive, labels.archiveConfirmation, [
+    showAlert(labels.confirmArchive, labels.archiveConfirmation, [
       { text: translations.common.cancel, style: 'cancel' },
       { text: translations.common.confirmAction, onPress: () => { void changeArchiveStatus(true); } },
     ]);
@@ -168,7 +169,7 @@ export default function GroupScreen() {
       router.back();
     } catch (error) {
       const message = error instanceof ApiError && error.status === 409 ? labels.deleteHistory : labels.deleteError;
-      Alert.alert(labels.delete, message, [{ text: translations.common.ok }]);
+      showAlert(labels.delete, message, [{ text: translations.common.ok }]);
     } finally {
       pending.current = false;
       setBusy(false);
@@ -176,7 +177,7 @@ export default function GroupScreen() {
   }
 
   function confirmDeleteGroup() {
-    Alert.alert(labels.deleteConfirmation, undefined, [
+    showAlert(labels.deleteConfirmation, undefined, [
       { text: translations.common.cancel, style: 'cancel' },
       { text: translations.common.confirmAction, style: 'destructive', onPress: () => { void removeGroup(); } },
     ]);
@@ -259,7 +260,7 @@ export default function GroupScreen() {
             )}
             <AppButton title={data.group.mode === 'ARCHIVED' ? labels.restore : labels.archive} nativeGlass
               rightIcon={data.group.mode === 'ARCHIVED' ? 'restore' : 'archive'} disabled={offline || busy}
-              onPress={() => { if (data.group.mode === 'ARCHIVED') Alert.alert(labels.confirmRestore, undefined, [
+              onPress={() => { if (data.group.mode === 'ARCHIVED') showAlert(labels.confirmRestore, undefined, [
                 { text: translations.common.cancel, style: 'cancel' },
                 { text: translations.common.confirmAction, onPress: () => { void changeArchiveStatus(false); } },
               ]); else confirmArchiveGroup(); }} />

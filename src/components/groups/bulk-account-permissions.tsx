@@ -1,9 +1,10 @@
+import { showAlert } from '@/components/show-alert';
 import { useOffline } from '@/hooks/use-offline';
 import { OperationPermissionsTable } from '@/components/groups/operation-permissions-table';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useSQLiteContext } from 'expo-sqlite';
 import { useEffect, useRef, useState } from 'react';
-import { Alert, ScrollView, Text, View } from 'react-native';
+import { ScrollView, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { getOperationPermissions, groupMembers, setOperationPermissions, sharedAccounts, type GroupMember, type OperationPermissions, type SharedAccount } from '@/api/api-groups';
@@ -201,13 +202,13 @@ export function BulkAccountPermissions({ groupId, writable, accounts, shares, in
 
   function confirmSave() {
     if (touched.current.has('granted') && !values.granted && active.length) {
-      Alert.alert(labels.confirmRevoke, labels.closeWarning, [
+      showAlert(labels.confirmRevoke, labels.closeWarning, [
         { text: translations.common.cancel, style: 'cancel' },
         { text: translations.common.confirmAction, style: 'destructive', onPress: () => { void save(); } },
       ]);
     } else if (touched.current.has('granted') && values.granted && values.revealHistory
         && !touched.current.has('revealHistory') && eligible.some((account) => !active.includes(account))) {
-      Alert.alert(labels.confirmReveal, labels.historyWarning, [
+      showAlert(labels.confirmReveal, labels.historyWarning, [
         { text: translations.common.cancel, style: 'cancel' },
         { text: translations.common.confirmAction, onPress: () => { void save(); } },
       ]);
@@ -225,7 +226,7 @@ export function BulkAccountPermissions({ groupId, writable, accounts, shares, in
       <AppSwitch formLabel label={label} value={values[key]} disabled={offline || busy || !ready || !writable || (key !== 'granted' && !values.granted)}
         onValueChange={(value) => {
           if (key === 'revealHistory' && value) {
-            Alert.alert(labels.confirmReveal, labels.historyWarning, [
+            showAlert(labels.confirmReveal, labels.historyWarning, [
               { text: translations.common.cancel, style: 'cancel' },
               { text: translations.common.confirmAction, onPress: () => change(key, true) },
             ]);

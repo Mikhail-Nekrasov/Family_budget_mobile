@@ -1,3 +1,4 @@
+import { ApiError } from './api-error';
 import * as Apple from 'expo-apple-authentication';
 import { apiRequest } from './api-client';
 
@@ -14,6 +15,6 @@ export async function appleCredential(headers: Record<string, string>) {
     return { code: credential.authorizationCode, token: credential.identityToken };
   } catch (e) {
     if (e && typeof e === 'object' && 'code' in e && e.code === 'ERR_REQUEST_CANCELED') return null;
-    throw e;
+    throw new ApiError(503, 'APPLE_UNAVAILABLE');
   }
 }

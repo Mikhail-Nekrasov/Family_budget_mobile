@@ -1,3 +1,4 @@
+import { hasAccountProfile, warmAccount } from '@/api/account-profile';
 import { useThemeColors } from '@/hooks/use-theme-colors';
 import { addNetworkStateListener, getNetworkStateAsync } from 'expo-network';
 import * as SplashScreen from 'expo-splash-screen';
@@ -47,7 +48,15 @@ export function ProfileBudgetBootstrap({ children, onPhaseChange }: PropsWithChi
       if (!active || running || !userId) return;
       running = true;
       try {
+        async function prepareAccount(id: string) {
+          if (hasAccountProfile(id)) return;
+          const state = await getNetworkStateAsync().catch(() => null);
+          if (!active || !state || state.isConnected === false || state.isInternetReachable === false) return;
+          // Bound the cold-cache wait. Offline budgets never depend on the security endpoint.
+          await Promise.race([warmAccount(id), new Promise(resolve => setTimeout(resolve, 1800))]);
+        }
         if (await isProfileBudgetInitialized(database)) {
+          await prepareAccount(userId);
           if (active) setProgress('ready');
           return;
         }
@@ -66,6 +75,7 @@ export function ProfileBudgetBootstrap({ children, onPhaseChange }: PropsWithChi
 
         setProgress('loading');
         await withBudgetSession(userId, (headers) => initializeProfileBudget(database, headers));
+        await prepareAccount(userId);
         if (active) setProgress('ready');
       } catch (error) {
         if (active) setProgress(error instanceof UnsupportedSharedBudgetError ? 'shared' : 'failed');

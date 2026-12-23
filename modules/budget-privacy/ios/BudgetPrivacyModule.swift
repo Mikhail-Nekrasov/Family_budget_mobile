@@ -6,6 +6,10 @@ private final class BudgetShield: NSObject {
   static let shared = BudgetShield()
   private let storage = UserDefaults.standard
   private let key = "budget.privacy.seconds"
+  var passcodeHint = "Enable a device passcode in Settings to unlock the app" {
+    didSet { hint?.text = passcodeHint }
+  }
+  private weak var hint: UILabel?
   private var cover: UIWindow?
   private var leftAt: TimeInterval?
   private var authenticating = false
@@ -17,15 +21,21 @@ private final class BudgetShield: NSObject {
   override init() {
     super.init()
     let center = NotificationCenter.default
-    center.addObserver(self, selector: #selector(hide), name: UIApplication.willResignActiveNotification, object: nil)
+    center.addObserver(self, selector: #selector(resignActive), name: UIApplication.willResignActiveNotification, object: nil)
     center.addObserver(self, selector: #selector(background), name: UIApplication.didEnterBackgroundNotification, object: nil)
     center.addObserver(self, selector: #selector(activate), name: UIApplication.didBecomeActiveNotification, object: nil)
+  }
+
+  @objc private func resignActive() {
+    // The LocalAuthentication sheet temporarily deactivates the app.
+    // A real background transition always covers it in background().
+    if !authenticating || locked { hide() }
   }
 
   @objc private func hide() {
     guard seconds >= 0, cover == nil,
           let scene = UIApplication.shared.connectedScenes.compactMap({$0 as? UIWindowScene})
-            .first(where: {$0.activationState != .background}) else { return }
+            .first(where: {$0.activationState != .unattached}) else { return }
     let window = UIWindow(windowScene: scene)
     let vc = UIViewController()
     vc.view.backgroundColor = .systemBackground
@@ -37,6 +47,21 @@ private final class BudgetShield: NSObject {
     vc.view.addSubview(button)
     NSLayoutConstraint.activate([button.centerXAnchor.constraint(equalTo: vc.view.centerXAnchor),
                                  button.centerYAnchor.constraint(equalTo: vc.view.centerYAnchor)])
+    let label = UILabel()
+    label.text = passcodeHint
+    label.isHidden = true
+    label.numberOfLines = 0
+    label.textAlignment = .center
+    label.font = .preferredFont(forTextStyle: .body)
+    label.adjustsFontForContentSizeCategory = true
+    label.translatesAutoresizingMaskIntoConstraints = false
+    vc.view.addSubview(label)
+    hint = label
+    NSLayoutConstraint.activate([
+      label.topAnchor.constraint(equalTo: button.bottomAnchor, constant: 16),
+      label.leadingAnchor.constraint(equalTo: vc.view.safeAreaLayoutGuide.leadingAnchor, constant: 24),
+      label.trailingAnchor.constraint(equalTo: vc.view.safeAreaLayoutGuide.trailingAnchor, constant: -24)
+    ])
     window.rootViewController = vc
     window.windowLevel = .alert + 1
     window.isHidden = false
@@ -70,8 +95,9 @@ private final class BudgetShield: NSObject {
     guard !authenticating else { completion(false); return }
     authenticating = true
     let context = LAContext()
-    context.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: reason) { success, _ in
+    context.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: reason) { success, error in
       DispatchQueue.main.async {
+        self.hint?.isHidden = (error as? LAError)?.code != .passcodeNotSet
         self.authenticating = false
         completion(success)
       }
@@ -90,13 +116,13 @@ private final class BudgetShield: NSObject {
 
   func configure(_ value: Int, reason: String, completion: @escaping (Bool) -> Void) {
     verify(reason) { ok in
-      if ok {
+      if ok && self.leftAt == nil {
         self.storage.set(value, forKey: self.key)
         self.storage.set(reason, forKey: self.key + ".title")
         self.locked = false
         self.dismiss()
       }
-      completion(ok)
+      completion(ok && self.leftAt == nil)
     }
   }
 }
@@ -104,7 +130,8 @@ private final class BudgetShield: NSObject {
 public class BudgetPrivacyModule: Module {
   public func definition() -> ModuleDefinition {
     Name("BudgetPrivacy")
-    AsyncFunction("start") { () -> Int in
+    AsyncFunction("start") { (passcodeHint: String) -> Int in
+      BudgetShield.shared.passcodeHint = passcodeHint
       BudgetShield.shared.activate()
       return BudgetShield.shared.seconds
     }.runOnQueue(.main)

@@ -1,3 +1,4 @@
+import { showAlert } from '@/components/show-alert';
 import { correctRetained } from '@/services/retained-operation';
 import { useOffline } from '@/hooks/use-offline';
 import { randomUUID } from 'expo-crypto';
@@ -11,7 +12,6 @@ import { FormHeader } from '@/components/form-header';
 import { useSQLiteContext } from 'expo-sqlite';
 import { useEffect, useRef, useState } from 'react';
 import {
-  Alert,
   Keyboard,
   KeyboardAvoidingView,
   Platform,
@@ -375,7 +375,7 @@ export function TransferForm({ accounts: personalAccounts, initialSelection, tra
 
     Keyboard.dismiss();
     setExpanded(null);
-    Alert.alert(translations.transfers.deleteTransferConfirmation, undefined, [
+    showAlert(translations.transfers.deleteTransferConfirmation, undefined, [
       { text: translations.common.cancel, style: 'cancel' },
       {
         text: translations.common.confirmAction,

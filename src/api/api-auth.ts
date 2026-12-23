@@ -1,3 +1,4 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { deleteDatabaseAsync } from 'expo-sqlite';
 import { modelName } from 'expo-device';
 import { CryptoDigestAlgorithm, digestStringAsync, randomUUID } from 'expo-crypto';
@@ -34,8 +35,8 @@ function installationId(): Promise<string> {
 }
 
 export type AuthUser = { userId: string; username: string };
-export type LocalProfile = { user: AuthUser; token: string | null };
-type Vault = { erase?: string; active: LocalProfile | null; pending: string[] };
+export type LocalProfile = { appleUser?: string; user: AuthUser; token: string | null };
+type Vault = { receipts?: Record<string, string>; erase?: string; active: LocalProfile | null; pending: string[] };
 
 function parseUser(data: unknown): AuthUser {
   if (typeof data !== 'object' || data === null ||
@@ -62,7 +63,7 @@ function requireSecureApi() {
   if (!API_BASE_URL.startsWith('https://')) throw new Error('Sign-in requires HTTPS');
 }
 
-async function csrfHeaders(): Promise<Record<string, string>> {
+export async function csrfHeaders(): Promise<Record<string, string>> {
   const data = await apiRequest('/api/auth/csrf');
   if (typeof data !== 'object' || data === null ||
       !('headerName' in data) || typeof data.headerName !== 'string' ||
@@ -106,7 +107,7 @@ export async function confirmRegistration(input: {
   requireSecureApi();
   await apiRequest('/api/auth/email/register/complete', {
     method: 'POST',
-    headers: await csrfHeaders(),
+    headers: { ...await csrfHeaders(), 'X-Installation-Id': await installationId() },
     body: JSON.stringify(input),
   });
 }
@@ -122,7 +123,17 @@ async function currentUser() {
 let vaultTail: Promise<unknown> = Promise.resolve();
 
 function updateVault(update: (vault: Vault) => Vault): Promise<void> {
-  const next = vaultTail.then(async () => saveVault(update(await readVault())));
+  const next = vaultTail.then(async () => {
+    const current = await readVault();
+    const nextVault = update(current);
+    // Keep only a non-login digest when a device is signed out or its token expires.
+    const previous = current.active;
+    if (previous?.token && nextVault.active?.token !== previous.token && !nextVault.erase) {
+      const digest = await digestStringAsync(CryptoDigestAlgorithm.SHA256, previous.token);
+      nextVault.receipts = { ...nextVault.receipts, [previous.user.userId]: digest };
+    }
+    await saveVault(nextVault);
+  });
   vaultTail = next.catch(() => undefined);
   return next;
 }
@@ -201,15 +212,15 @@ export async function appleLogin(details?: { username?: string; password?: strin
   const body = details ?? await (await import('./apple')).appleCredential(headers);
   if (!body) return null;
   const result = await apiRequest('/api/auth/apple/' + (details ? 'complete' : 'sign-in'), {
-    method: 'POST', headers, body: JSON.stringify(body),
+    method: 'POST', headers: { ...headers, 'X-Installation-Id': await installationId() }, body: JSON.stringify(body),
   });
   if (!result || typeof result !== 'object' || !('step' in result)) throw new Error('Invalid Apple response');
   if (result.step === 'register' || result.step === 'link') return result.step;
   if (result.step !== 'signedIn') throw new Error('Unexpected Apple step');
-  return saveLogin();
+  return saveLogin('appleUser' in result && typeof result.appleUser === 'string' ? result.appleUser : undefined);
 }
 
-async function saveLogin() {
+async function saveLogin(appleUser?: string) {
   const user = await currentUser();
   const vault = await readVault();
   if (vault.active && user.userId !== vault.active.user.userId) {
@@ -231,7 +242,8 @@ async function saveLogin() {
   const legacy = await SecureStore.getItemAsync(legacyKey, options);
   const refreshToken = data.refreshToken;
   await updateVault((latest) => ({
-    active: { user, token: refreshToken },
+    ...latest,
+    active: { user, token: refreshToken, appleUser },
     pending: [...new Set([...latest.pending, latest.active?.token, legacy].filter(
       (token): token is string => Boolean(token) && token !== refreshToken,
     ))],
@@ -244,6 +256,7 @@ export async function lockLocalProfile(): Promise<void> {
   await updateVault((vault) => {
     const token = vault.active?.token;
     return {
+      ...vault,
       active: null,
       pending: token ? [...new Set([...vault.pending, token])] : vault.pending,
     };
@@ -284,6 +297,42 @@ export async function recover(step: 'code' | 'verify' | 'finish', body: Record<s
   return data;
 }
 
+async function removeProfileData(name: string) {
+  const id = /-user-(.+)\.db$/.exec(name)?.[1];
+  if (!id || await profileDatabaseName(id) !== name) throw new Error('Unexpected profile database');
+  const keys = new Set([
+    `shared-account-display.${id}`, `first-account-offered.${id}`,
+    `group-summary.personal.${id}`, `pending-mail-language.${API_BASE_URL}.${id}`,
+  ]);
+  const owned = (await AsyncStorage.getAllKeys()).filter(k => keys.has(k) || k.startsWith(`bulk-share.${id}.`));
+  if (owned.length) await AsyncStorage.multiRemove(owned);
+  await deleteDatabaseAsync(name);
+  await updateVault(vault => {
+    const receipts = { ...vault.receipts };
+    delete receipts[id];
+    return { ...vault, receipts, erase: vault.erase === name ? undefined : vault.erase };
+  });
+}
+
+// Never erase on a timeout, a 401 or an unrecognised response.
+export async function checkErasedProfiles(stillCurrent: () => boolean) {
+  const vault = await readVault();
+  const receipts = Object.entries(vault.receipts ?? {});
+  for (const [id, digest] of receipts) {
+    if (!stillCurrent()) return;
+    if (vault.active?.user.userId === id && vault.active.token) continue;
+    requireSecureApi();
+    const erased = await apiRequest('/api/auth/mobile/erased', {
+      method: 'POST', credentials: 'omit', body: JSON.stringify({ digest }),
+    });
+    if (erased !== true) continue;
+    const latest = await readVault();
+    if (!stillCurrent() || latest.receipts?.[id] !== digest) return;
+    if (latest.active?.user.userId === id) return id;
+    await removeProfileData(await profileDatabaseName(id));
+  }
+}
+
 export async function scheduleErasure(name: string) {
   await updateVault(vault => ({ ...vault, active: null, erase: name }));
 }
@@ -295,8 +344,7 @@ export async function finishErasure() {
   for (const delay of [100, 300, 800]) {
     await new Promise(resolve => setTimeout(resolve, delay));
     try {
-      await deleteDatabaseAsync(name);
-      await updateVault(vault => ({ ...vault, erase: undefined }));
+      await removeProfileData(name);
       return;
     } catch (e) {
       if (delay === 800) throw e;

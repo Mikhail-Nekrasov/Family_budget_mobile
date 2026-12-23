@@ -1,82 +1,70 @@
+import { setRequestLanguage } from '@/api/api-client';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { useEffect, useState, type PropsWithChildren } from 'react';
+import { getLocales } from 'expo-localization';
+import { useEffect, useRef, useState, type PropsWithChildren } from 'react';
+import { AppState } from 'react-native';
 
 import { LanguageContext } from './language-context';
-import {
-  defaultLanguage,
-  languages,
-  type Language,
-} from './languages';
+import { defaultLanguage, languages, type Language } from './languages';
+import { preferredLanguage } from './preferred-language';
 
 const LANGUAGE_STORAGE_KEY = 'settings.language';
+const supported = Object.keys(languages) as Language[];
 
-function isLanguage(value: string): value is Language {
-  return Object.prototype.hasOwnProperty.call(languages, value);
+function deviceLanguage() {
+  try {
+    return preferredLanguage(supported, defaultLanguage, getLocales().map(locale => locale.languageTag));
+  } catch {
+    return defaultLanguage;
+  }
 }
 
 export function LanguageProvider({ children }: PropsWithChildren) {
-  const [language, setLanguage] = useState<Language>(defaultLanguage);
-  const [loaded, setLoaded] = useState(false);
+  const [language, update] = useState<Language | null>(null);
+  const automatic = useRef(true);
 
   useEffect(() => {
     let active = true;
-
-    async function loadLanguage() {
-      try {
-        const savedLanguage = await AsyncStorage.getItem(
-          LANGUAGE_STORAGE_KEY,
-        );
-
-        if (
-          active &&
-          savedLanguage !== null &&
-          isLanguage(savedLanguage)
-        ) {
-          setLanguage(savedLanguage);
-        }
-      } catch (error) {
-        console.warn('Failed to load language setting', error);
-      } finally {
-        if (active) {
-          setLoaded(true);
-        }
-      }
+    let languageLoaded = false;
+    function applyDeviceLanguage() {
+      if (!active || !automatic.current) return;
+      const code = deviceLanguage();
+      setRequestLanguage(code);
+      update(code);
     }
-
-    void loadLanguage();
-
+    void AsyncStorage.getItem(LANGUAGE_STORAGE_KEY).catch(() => null).then(saved => {
+      if (!active) return;
+      languageLoaded = true;
+      if (saved && supported.includes(saved as Language)) {
+        automatic.current = false;
+        setRequestLanguage(saved);
+        update(saved as Language);
+      } else {
+        applyDeviceLanguage();
+      }
+    });
+    const subscription = AppState.addEventListener('change', state => {
+      if (state === 'active' && languageLoaded) applyDeviceLanguage();
+    });
     return () => {
       active = false;
+      subscription.remove();
     };
   }, []);
 
-  useEffect(() => {
-    if (!loaded) {
-      return;
-    }
-
-    AsyncStorage.setItem(LANGUAGE_STORAGE_KEY, language).catch(
-      (error) => {
-        console.warn('Failed to save language setting', error);
-      },
-    );
-  }, [language, loaded]);
-
-  const { locale, messages } = languages[language];
-
-  if (!loaded) {
-    return null;
+  function setLanguage(code: Language) {
+    automatic.current = false;
+    setRequestLanguage(code);
+    update(code);
+    void AsyncStorage.setItem(LANGUAGE_STORAGE_KEY, code).catch(error => {
+      console.warn('Failed to save language setting', error);
+    });
   }
 
+  if (!language) return null;
+  const { locale, messages } = languages[language];
   return (
-    <LanguageContext
-      value={{
-        language,
-        setLanguage,
-        locale,
-        translations: messages,
-      }}
-    >
+    <LanguageContext value={{ language, setLanguage, locale, translations: messages }}>
       {children}
     </LanguageContext>
   );

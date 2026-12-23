@@ -1,3 +1,5 @@
+import { rememberMailLanguage } from '@/api/mail-language';
+import { useBudgetAuth } from '@/components/budget-auth';
 import { useThemeColors } from '@/hooks/use-theme-colors';
 import {
   Pressable,
@@ -16,6 +18,7 @@ const languageOptions = Object.keys(languages) as Language[];
 
 export default function LanguageScreen() {
   const { language, setLanguage, translations } = useLanguage();
+  const { user } = useBudgetAuth();
   const colors = useThemeColors();
   const insets = useSafeAreaInsets();
 
@@ -44,7 +47,10 @@ export default function LanguageScreen() {
                   key={code}
                   accessibilityRole="radio"
                   accessibilityState={{ checked: selected }}
-                  onPress={() => setLanguage(code)}
+                  onPress={() => {
+                    setLanguage(code);
+                    if (user) void rememberMailLanguage(user.userId, code).catch(() => undefined);
+                  }}
                   style={[
                     styles.option,
                     {

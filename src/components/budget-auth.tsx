@@ -1,4 +1,6 @@
-import { AppleButton, useAppleAvailable } from './apple-button';
+import { consentRevoked, observeConsent } from '@/api/apple-consent';
+import { activateAccount, clearAccountProfile, warmAccount } from '@/api/account-profile';
+import { AppleButton, checkAppleAvailable, useAppleAvailable } from './apple-button';
 import { useThemeColors } from '@/hooks/use-theme-colors';
 import { addNetworkStateListener, getNetworkStateAsync } from 'expo-network';
 import { Image } from 'expo-image';
@@ -10,7 +12,7 @@ import Svg, { Circle, Path } from 'react-native-svg';
 
 import {
   appleLogin, closeServerSession, confirmRegistration, ensureProfileSession, flushPendingRevocations, lockLocalProfile, logIn, openBudgetSession,
-  finishErasure, recover, scheduleErasure, profileDatabaseName, readLocalProfile, requestRegistrationCode, verifyRegistrationCode, type AuthUser,
+  checkErasedProfiles, finishErasure, recover, scheduleErasure, profileDatabaseName, readLocalProfile, requestRegistrationCode, verifyRegistrationCode, type AuthUser,
 } from '@/api/api-auth';
 import { PasswordField, Strength } from '@/components/password-fields';
 import { ApiError } from '@/api/api-error';
@@ -72,6 +74,8 @@ export function BudgetAuthProvider({ children }: PropsWithChildren) {
   const [erasing, setErasing] = useState<string | null>(null);
   const security = translations.security;
   const [pandaIndex, setPandaIndex] = useState(0);
+  const verifyConsent = useRef<(notified: boolean) => Promise<boolean>>(async () => false);
+  const [revoked, setRevoked] = useState(false);
   const [profile, setProfile] = useState<Profile | null>(null);
   const [boot, setBoot] = useState<'loading' | 'failed' | 'ready'>('loading');
   const [busy, setBusy] = useState(false);
@@ -82,6 +86,7 @@ export function BudgetAuthProvider({ children }: PropsWithChildren) {
   const sessionWork = useRef<Promise<void>>(Promise.resolve());
   const foreground = useRef(false);
   const background = useRef(false);
+  const retryReconnect = useRef<(() => void) | null>(null);
   const generation = useRef(0);
 
   useEffect(() => {
@@ -97,6 +102,7 @@ export function BudgetAuthProvider({ children }: PropsWithChildren) {
   }, [erasing]);
   const eraseLocal = useCallback((name: string) => {
     generation.current += 1;
+    clearAccountProfile();
     setDeleted(true);
     setError(null);
     setProfile(null);
@@ -108,10 +114,19 @@ export function BudgetAuthProvider({ children }: PropsWithChildren) {
 
   const loadProfile = useCallback(async () => {
     try {
-      if (Platform.OS !== 'web') await finishErasure();
+      if (Platform.OS !== 'web') await Promise.all([finishErasure(), checkAppleAvailable()]);
       const local = Platform.OS === 'web' ? null : await readLocalProfile();
+      if (local && await consentRevoked(local)) {
+        await lockLocalProfile();
+        clearAccountProfile();
+        setRevoked(true);
+        setBoot('ready');
+        return;
+      }
       if (local) {
-        setProfile({ user: local.user, databaseName: await profileDatabaseName(local.user.userId) });
+        const databaseName = await profileDatabaseName(local.user.userId);
+        await activateAccount(local.user.userId, databaseName);
+        setProfile({ user: local.user, databaseName });
         setNeedsSignIn(local.token === null);
       }
       setBoot('ready');
@@ -128,30 +143,51 @@ export function BudgetAuthProvider({ children }: PropsWithChildren) {
     if (boot !== 'ready' || Platform.OS === 'web') return;
     let active = true;
     async function reconnect() {
-      if (!active || foreground.current || background.current) return;
+      if (!active) return;
+      if (foreground.current || background.current) {
+        retryReconnect.current = () => { void reconnect(); };
+        return;
+      }
+      retryReconnect.current = null;
       background.current = true;
       const revision = generation.current;
-      sessionWork.current = (async () => {
+      sessionWork.current = sessionWork.current.then(async () => {
         try {
           const local = await readLocalProfile();
           if (revision !== generation.current) return;
           if (local?.token) {
             const user = await ensureProfileSession(local.user.userId);
-            if (active && revision === generation.current) setNeedsSignIn(!user);
+            if (active && revision === generation.current) {
+              setNeedsSignIn(!user);
+              if (user) void warmAccount(user.userId);
+            }
           }
         } catch (problem) {
           if (problem instanceof ApiError && problem.status === 410 && problem.path === '/api/auth/mobile/restore' && revision === generation.current) {
             const local = await readLocalProfile();
-            if (local && revision === generation.current) eraseLocal(await profileDatabaseName(local.user.userId));
+            if (local) {
+              const name = await profileDatabaseName(local.user.userId);
+              if (active && revision === generation.current) eraseLocal(name);
+            }
+            return;
           }
           // Offline and temporary server failures leave the local budget available.
         }
         try {
-          await flushPendingRevocations();
+          await flushPendingRevocations().catch(() => undefined);
+          const current = () => active && revision === generation.current;
+          const erasedId = await checkErasedProfiles(current);
+          if (erasedId && current()) {
+            const name = await profileDatabaseName(erasedId);
+            if (current()) eraseLocal(name);
+          }
         } catch {
           // Keep the queued revocations for the next connection.
         }
-      })().finally(() => { background.current = false; });
+      }).finally(() => {
+        background.current = false;
+        retryReconnect.current?.();
+      });
     }
 
     void getNetworkStateAsync().then((state) => {
@@ -161,10 +197,11 @@ export function BudgetAuthProvider({ children }: PropsWithChildren) {
       if (state.isConnected && state.isInternetReachable !== false) void reconnect();
     });
     const app = AppState.addEventListener('change', (state) => {
-      if (state === 'active') void reconnect();
+      if (state === 'active') void verifyConsent.current(false).then(() => { void reconnect(); });
     });
     return () => {
       active = false;
+      retryReconnect.current = null;
       network.remove();
       app.remove();
     };
@@ -212,7 +249,11 @@ export function BudgetAuthProvider({ children }: PropsWithChildren) {
           if (profile) { setError(text.sameProfile); return false; }
           return user;
         }
-        setProfile({ user, databaseName: await profileDatabaseName(user.userId) });
+        const databaseName = await profileDatabaseName(user.userId);
+        await activateAccount(user.userId, databaseName);
+        void warmAccount(user.userId);
+        setRevoked(false);
+        setProfile({ user, databaseName });
         setReauth(false);
         setNeedsSignIn(false);
       } catch (failure) {
@@ -231,6 +272,8 @@ export function BudgetAuthProvider({ children }: PropsWithChildren) {
           setError(security.wait);
         } else if (message === 'COMMON_PASSWORD') setError(security.commonPassword);
         else if (message === 'BREACHED_PASSWORD') setError(security.breached);
+        else if (message === 'APPLE_UNAVAILABLE') setError(text.appleUnavailable);
+        else if (message === 'EMAIL_STATUS_UNKNOWN') setError(text.deliveryUnknown);
         else if (message === 'APPLE_INVALID') setError(text.retryApple);
         else if (message === 'APPLE_CONFLICT') setError(text.appleConflict);
         else if (message === 'WRONG_PASSWORD') setError(text.credentials);
@@ -242,18 +285,21 @@ export function BudgetAuthProvider({ children }: PropsWithChildren) {
         else if (status === 429) setError(security.wait);
         else if (action.kind === 'login' && status === 401) setError(profile ? text.credentials : text.invalidLogin);
         else if (requestingCode && status === 400 && message === 'Enter a valid email address') setError(text.invalidEmail);
-        else if (requestingCode && status === 503) setError(text.emailUnavailable);
+        else if (requestingCode && message === 'Email delivery is unavailable') setError(text.emailUnavailable);
+        else if (status >= 500) setError(text.serverUnavailable);
         else if (status === 409 && action.kind === 'register') setError(text.registrationConflict);
         else if (status === 400 && message === 'Email verification has expired') return 'expired';
         else if (status === 400 && message === 'The verification code is invalid or expired') setError(text.invalidCode);
         else if (status === 400 && message === 'Password must be between 8 and 128 characters') setError(text.passwordLength);
         else setError(text.failed);
       } else {
-        setError(text.failed);
+        setError(action.kind === 'apple' || action.kind === 'requestCode' || action.kind === 'recover'
+          ? text.serverUnavailable : text.failed);
       }
       return false;
     } finally {
       foreground.current = false;
+      retryReconnect.current?.();
       setBusy(false);
     }
   }
@@ -274,6 +320,7 @@ export function BudgetAuthProvider({ children }: PropsWithChildren) {
 
       try {
         await sessionWork.current;
+        if (revision !== generation.current) throw new Error('Budget profile has changed');
         const headers = await openBudgetSession(userId);
         setNeedsSignIn(false);
         return await work(headers);
@@ -287,12 +334,13 @@ export function BudgetAuthProvider({ children }: PropsWithChildren) {
         throw error;
       } finally {
         foreground.current = false;
+        retryReconnect.current?.();
         setBusy(false);
       }
     });
   }, [enqueueSession, profileUserId, eraseLocal]);
 
-  async function signOut() {
+  async function signOut(appleRevoked = false) {
     if (foreground.current) return;
     foreground.current = true;
     generation.current += 1;
@@ -300,6 +348,8 @@ export function BudgetAuthProvider({ children }: PropsWithChildren) {
     setError(null);
     try {
       await lockLocalProfile();
+      setRevoked(appleRevoked);
+      clearAccountProfile();
       setProfile(null);
       setReauth(false);
       setNeedsSignIn(false);
@@ -313,9 +363,41 @@ export function BudgetAuthProvider({ children }: PropsWithChildren) {
       setError(text.failed);
     } finally {
       foreground.current = false;
+      retryReconnect.current?.();
       setBusy(false);
     }
   }
+
+  const pendingCheck = useRef<boolean | null>(null);
+  useEffect(() => {
+    verifyConsent.current = async (notified) => {
+      if (!profile || Platform.OS !== 'ios') return false;
+      if (foreground.current) {
+        pendingCheck.current = pendingCheck.current || notified;
+        return false;
+      }
+      const revision = generation.current;
+      try {
+        const local = await readLocalProfile();
+        if (local?.user.userId !== profile.user.userId || !await consentRevoked(local, notified)) return false;
+        if (revision !== generation.current) return false;
+        if (foreground.current) pendingCheck.current = true;
+        else await signOut(true);
+        return true;
+      } catch { return false; }
+    };
+  });
+  useEffect(() => {
+    if (!profileUserId) { pendingCheck.current = null; return; }
+    return observeConsent(() => { void verifyConsent.current(true); });
+  }, [profileUserId]);
+  useEffect(() => {
+    if (!busy && (pendingCheck.current !== null || needsSignIn)) {
+      const notified = pendingCheck.current ?? false;
+      pendingCheck.current = null;
+      void verifyConsent.current(notified);
+    }
+  }, [busy, needsSignIn]);
 
   const auth: Auth = {
     blockedUntil, eraseLocal: () => { if (profile) eraseLocal(profile.databaseName); },
@@ -333,6 +415,7 @@ export function BudgetAuthProvider({ children }: PropsWithChildren) {
         ? children
         : deleted && boot === 'ready' && !profile ? <DeletedScreen onDone={() => setDeleted(false)} />
         : boot !== 'loading' && <AuthScreen
+            revoked={revoked}
             boot={boot}
             retry={() => { setErasing(null); setBoot('loading'); void loadProfile(); }}
             fixedUsername={reauth || needsSignIn ? profile?.user.username : undefined}
@@ -377,7 +460,8 @@ function DeletedScreen({ onDone }: { onDone: () => void }) {
   );
 }
 
-function AuthScreen({ boot, retry, fixedUsername, cancel, submit, clearError }: {
+function AuthScreen({ revoked, boot, retry, fixedUsername, cancel, submit, clearError }: {
+  revoked: boolean;
   boot: 'failed' | 'ready';
   retry: () => void;
   fixedUsername?: string;
@@ -630,7 +714,7 @@ function AuthScreen({ boot, retry, fixedUsername, cancel, submit, clearError }: 
                     <>
                       <TextInput accessibilityLabel={credentialsLabel} placeholder={credentialsLabel}
                         placeholderTextColor={colors.textSecondary}
-                        autoComplete="username" autoCapitalize="none" autoCorrect={false}
+                        autoComplete="username" keyboardType="email-address" autoCapitalize="none" autoCorrect={false}
                         editable={!busy && fixedUsername === undefined} value={identifier} onChangeText={setIdentifier} style={inputStyle} />
                       <View style={[styles.input, styles.passwordField, { borderColor, backgroundColor: colors.surface }]}>
                         <TextInput accessibilityLabel={text.password} placeholder={text.password}
@@ -654,7 +738,7 @@ function AuthScreen({ boot, retry, fixedUsername, cancel, submit, clearError }: 
                   )}
                   {screen === 'email' && (
                     <TextInput accessibilityLabel={text.email} placeholder={text.email} placeholderTextColor={colors.textSecondary}
-                      keyboardType="email-address" autoComplete="email" autoCapitalize="none" autoCorrect={false}
+                      keyboardType="email-address" {...(Platform.OS === "ios" ? { textContentType: "emailAddress" as const } : { autoComplete: "email" as const })} autoCapitalize="none" autoCorrect={false}
                       editable={!busy} value={email} style={inputStyle} onChangeText={(value) => {
                         if (value.trim().toLowerCase() !== email.trim().toLowerCase()) {
                           setChallengeId(null);
@@ -676,7 +760,7 @@ function AuthScreen({ boot, retry, fixedUsername, cancel, submit, clearError }: 
                   )}
                   {screen === 'appleName' && <>
                     <TextInput accessibilityLabel={text.username} placeholder={text.username} placeholderTextColor={colors.textSecondary}
-                      autoCapitalize="none" autoCorrect={false} editable={!busy} value={username} onChangeText={editUsername} style={inputStyle} />
+                      textContentType="nickname" autoCapitalize="none" autoCorrect={false} editable={!busy} value={username} onChangeText={editUsername} style={inputStyle} />
                     {nameHint}
                   </>}
                   {screen === 'appleLink' && <>
@@ -686,8 +770,11 @@ function AuthScreen({ boot, retry, fixedUsername, cancel, submit, clearError }: 
                   {screen === 'details' && (
                     <>
                       {!reset && <><TextInput accessibilityLabel={text.username} placeholder={text.username} placeholderTextColor={colors.textSecondary}
-                        autoCapitalize="none" autoCorrect={false} editable={!busy} value={username} onChangeText={editUsername} style={inputStyle} />
+                        textContentType="nickname" autoCapitalize="none" autoCorrect={false} editable={!busy} value={username} onChangeText={editUsername} style={inputStyle} />
                       {nameHint}</>}
+                      <TextInput accessibilityLabel={text.email} readOnly autoComplete="username"
+                        keyboardType="email-address" autoCorrect={false} autoCapitalize="none"
+                        value={email.trim()} style={inputStyle} />
                       <PasswordField label={reset ? security.newPassword : text.password} value={password} change={setPassword} disabled={busy} />
                       <Strength password={password} />
                       <PasswordField label={text.confirm} value={confirmation} change={setConfirmation} disabled={busy} />
@@ -732,6 +819,9 @@ function AuthScreen({ boot, retry, fixedUsername, cancel, submit, clearError }: 
                           }
                         }} />
                       </>}
+                      <Text accessibilityLiveRegion="polite" style={{ color, textAlign: 'center', minHeight: 44 }}>
+                        {revoked ? text.appleRevoked : ''}
+                      </Text>
                     </>
                   )}
                   {(screen === 'appleLink' || screen === 'appleName') &&
