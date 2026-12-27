@@ -1,9 +1,11 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
-import { Alert, Text, View } from 'react-native';
+import { Alert, ScrollView, Text } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { ApiError } from '@/api/api-error';
 import { openInviteLink, type LinkPreview } from '@/api/api-groups';
+import { GroupInviteCard } from '@/components/groups/group-card';
+import { FormHeader } from '@/components/form-header';
 import { AppButton } from '@/components/app-button';
 import { useBudgetAuth } from '@/components/budget-auth';
 import { ScreenBackground } from '@/components/screen-background';
@@ -61,7 +63,7 @@ function Invitation({ token }: { token: string }) {
   async function submit() {
     if (!uid || !preview || pending.current || offline || needsSignIn) return;
     if (preview.member) {
-      router.replace({ pathname: '/groups/[id]', params: { id: String(preview.groupId) } });
+      router.replace({ pathname: '/groups/[id]', params: { id: String(preview.groupId), name: preview.name, fromInvite: '1' } });
       return;
     }
     pending.current = true;
@@ -84,17 +86,17 @@ function Invitation({ token }: { token: string }) {
   }
 
   return <ScreenBackground>
-    <SafeAreaView style={{ flex: 1, justifyContent: 'center', padding: 24 }}>
-      <View style={{ backgroundColor: colors.surface, borderRadius: 22, padding: 20, gap: 16 }}>
-        <Text style={{ color: colors.textSecondary }}>{labels.invitation}</Text>
-        <Text style={{ color: colors.textPrimary, fontSize: 22, fontWeight: '600' }}>
-          {error || preview?.name || translations.common.loading}
-        </Text>
+    <SafeAreaView edges={['left', 'right', 'bottom']} style={{ flex: 1 }}>
+      <FormHeader title={labels.invitation} onBack={leave} disabled={busy} />
+      <ScrollView contentContainerStyle={{ padding: 20, gap: 16 }}>
+        {preview && !error
+          ? <GroupInviteCard invitation={preview} title={copy.from(preview.invitedBy, preview.name)} expiresLabel={copy.expires} />
+          : <Text style={{ color: colors.textPrimary }}>{error || translations.common.loading}</Text>}
         {preview && !error && <AppButton nativeGlass variant="primary" loading={busy} disabled={offline || busy}
           title={preview.member ? copy.open : copy.join} onPress={() => void submit()} />}
         {error === labels.inviteError && <AppButton title={copy.reload} disabled={offline || !uid || needsSignIn} onPress={reload} />}
         <AppButton title={translations.common.cancel} disabled={busy} onPress={leave} />
-      </View>
+      </ScrollView>
     </SafeAreaView>
   </ScreenBackground>;
 }

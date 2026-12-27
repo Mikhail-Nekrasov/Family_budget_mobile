@@ -174,8 +174,21 @@ export async function updateSharedAccountDisplay(groupId: number, shareId: numbe
   }) as import('@/services/shared-account-display').SharedAccountDisplay;
 }
 
-export type InviteLink = { id: number; expires: number; username: string | null; applicant: number | null };
-export type LinkPreview = { groupId: number; name: string; member: boolean };
+type InvitationDetails = { invitedBy: string; iconKey: string; iconColor: string | null; expires: number };
+export type InviteLink = InvitationDetails & { id: number; groupName: string; username: string | null; applicant: number | null };
+export type LinkPreview = InvitationDetails & { groupId: number; name: string; member: boolean };
+export type OwnedLink = { groupId: number; link: InviteLink };
+export type GroupInbox = { invitations: GroupInvitation[]; links: OwnedLink[] };
+
+export async function getGroupInbox() {
+  return await apiRequest('/api/groups/invite-links/inbox') as GroupInbox;
+}
+
+export async function getGroupDirectory() {
+  const rows = await apiRequest('/api/groups/directory') as { group: Group; members: GroupMember[] }[];
+  return rows.map(({ group, members }) => ({ ...group, members }));
+}
+
 export async function listInviteLinks(id: number) {
   return await apiRequest(`/api/groups/${id}/invite-links`) as InviteLink[];
 }

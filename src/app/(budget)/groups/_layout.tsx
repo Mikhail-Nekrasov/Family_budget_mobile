@@ -34,7 +34,16 @@ export default function GroupsLayout() {
       <Stack.Screen name="new" options={{ headerShown: false }} />
       <Stack.Screen name="[id]" options={({ route }) => {
         const name = (route.params as { name?: string } | undefined)?.name;
-        return { title: name ?? translations.groups.title };
+        const title = name ?? translations.groups.title;
+        if ((route.params as { fromInvite?: string } | undefined)?.fromInvite !== '1') return { title };
+        return {
+          title,
+          headerBackVisible: false,
+          headerLeft: () => <MenuButton />,
+          unstable_headerLeftItems: () => [
+            { type: 'custom' as const, element: <MenuButton />, hidesSharedBackground: true },
+          ],
+        };
       }} />
     </Stack>
   );

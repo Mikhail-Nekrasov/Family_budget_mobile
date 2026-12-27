@@ -1,13 +1,15 @@
+import { GroupInviteCard } from '@/components/groups/group-card';
+import { ScreenTabs } from '@/components/screen-tabs';
 import { sendInviteLink } from '@/services/send-invite-link';
 import * as Clipboard from 'expo-clipboard';
 import { useGroupDirectory } from '@/components/groups/group-directory';
 import { useOffline } from '@/hooks/use-offline';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
-import { Alert, Pressable, ScrollView, RefreshControl, Share, Keyboard, KeyboardAvoidingView, Platform, Text, TextInput, View } from 'react-native';
+import { Alert, ScrollView, RefreshControl, Share, Keyboard, KeyboardAvoidingView, Platform, Text, TextInput, View } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { inviteGroupMember, createInviteLink, listInviteLinks, decideInviteLink, type InviteLink } from '@/api/api-groups';
+import { inviteGroupMember, createInviteLink, decideInviteLink, type InviteLink } from '@/api/api-groups';
 import { ApiError } from '@/api/api-error';
 import { AppButton } from '@/components/app-button';
 import { useBudgetAuth } from '@/components/budget-auth';
@@ -24,7 +26,7 @@ export default function InviteGroupMemberScreen() {
   const router = useRouter();
   const { user, needsSignIn, withBudgetSession } = useBudgetAuth();
   const offline = useOffline();
-  const { translations, locale } = useLanguage();
+  const { translations } = useLanguage();
   const labels = translations.groups;
   const colors = useThemeColors();
   const { bottom } = useSafeAreaInsets();
@@ -35,39 +37,33 @@ export default function InviteGroupMemberScreen() {
 
   const copy = labels.inviteLinks;
   const [byLink, setByLink] = useState(owner !== '0');
-  const [links, setLinks] = useState<InviteLink[]>([]);
+  const { links: ownedLinks, refreshInvitations, invalidateInbox, inboxFailed } = useGroupDirectory();
+  const links = ownedLinks.filter(row => row.groupId === id).map(row => row.link);
   const [notice, setNotice] = useState('');
-  const [revision, setRevision] = useState(0);
-  const { refresh } = useGroupDirectory();
   const uid = user?.userId;
 
   useEffect(() => {
     if (!byLink || offline || !uid || needsSignIn || !Number.isSafeInteger(id)) return;
-    let live = true;
-    void withBudgetSession(uid, () => listInviteLinks(id)).then(
-      result => { if (live) setLinks(result); },
-      () => { if (live) setNotice(labels.inviteError); },
-    );
-    return () => { live = false; };
-  }, [byLink, uid, needsSignIn, offline, id, revision, withBudgetSession, labels.inviteError]);
+    void refreshInvitations();
+  }, [byLink, uid, needsSignIn, offline, id, refreshInvitations]);
 
-  async function linkAction(link?: InviteLink, approve = false) {
+  async function linkAction(link?: InviteLink) {
     if (!uid || pending.current || offline || needsSignIn || !Number.isSafeInteger(id)) return;
     pending.current = true;
     setBusy(true);
     setNotice('');
     try {
       if (link) {
-        await withBudgetSession(uid, headers => decideInviteLink(id, link, approve, headers));
-        if (approve) void refresh();
+        await withBudgetSession(uid, headers => decideInviteLink(id, link, false, headers));
+        invalidateInbox(link.id);
       } else {
         const { copied, opened } = await sendInviteLink(
           () => withBudgetSession(uid, headers => createInviteLink(id, headers)),
           url => Clipboard.setStringAsync(url),
           url => Share.share({ message: url }),
         );
-        setNotice(copied ? copy.copied : copy.copyError);
-        if (!opened) Alert.alert(copy.shareError, copied ? copy.copied : copy.copyError);
+        if (!copied) setNotice(copy.copyError);
+        if (!opened) Alert.alert(copy.shareError);
       }
     } catch (error) {
       Alert.alert(labels.invitation, !link && error instanceof ApiError && error.status === 409
@@ -75,7 +71,8 @@ export default function InviteGroupMemberScreen() {
     } finally {
       pending.current = false;
       setBusy(false);
-      setRevision(value => value + 1);
+      invalidateInbox();
+      void refreshInvitations();
     }
   }
 
@@ -106,28 +103,28 @@ export default function InviteGroupMemberScreen() {
       <SafeAreaView edges={['left', 'right', 'bottom']} style={styles.screen} {...outsideTapHandlers}>
         <FormHeader title={labels.invite} onBack={() => router.back()} disabled={busy} />
         <KeyboardAvoidingView style={styles.screen} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
-          <View style={{ flexDirection: 'row', margin: 16, gap: 6 }}>
-            {(owner === '0' ? [false] : [true, false]).map(tab =>
-              <Pressable key={String(tab)} accessibilityRole="tab" accessibilityState={{ selected: byLink === tab }}
-                disabled={busy} onPress={() => { Keyboard.dismiss(); setByLink(tab); setNotice(''); }}
-                style={{ flex: 1, paddingVertical: 14, borderRadius: 16,
-                  backgroundColor: byLink === tab ? colors.surface : 'transparent' }}>
-                <Text style={{ textAlign: 'center', fontWeight: byLink === tab ? '700' : '400',
-                  color: byLink === tab ? colors.textPrimary : colors.textSecondary }}>{tab ? copy.link : copy.username}</Text>
-              </Pressable>)}
-          </View>
+          {owner !== '0' && <View style={{ flexDirection: 'row', height: 48, marginVertical: 12, marginHorizontal: 20 }}>
+            <ScreenTabs options={[{ value: 'link', label: copy.link }, { value: 'username', label: copy.username }]}
+              value={byLink ? 'link' : 'username'} onChange={value => {
+                if (busy) return;
+                Keyboard.dismiss();
+                setByLink(value === 'link');
+                setNotice('');
+              }} singleLine />
+          </View>}
           {byLink ? <ScrollView contentContainerStyle={{ paddingHorizontal: 20, gap: 12, paddingBottom: 24 }}
-            refreshControl={<RefreshControl refreshing={false} onRefresh={() => setRevision(v => v + 1)} />}>
+            refreshControl={<RefreshControl refreshing={false} onRefresh={() => void refreshInvitations()} />}>
             <Text style={{ color: colors.textSecondary, fontSize: 16 }}>{copy.hint}</Text>
+            {inboxFailed && <Text style={{ color: colors.danger }}>{labels.inviteError}</Text>}
             {!!notice && <Text style={{ color: colors.textPrimary }}>{notice}</Text>}
             {links.length >= 10 && <Text style={{ color: colors.textPrimary }}>{copy.limit}</Text>}
-            {links.map(link => <View key={link.id} style={{ borderRadius: 16, backgroundColor: colors.surface, padding: 14, gap: 8 }}>
-              <Text style={[styles.label, { color: colors.textPrimary }]}>{link.username ?? (copy.item + ' №' + link.id)}</Text>
-              <Text style={{ color: colors.textSecondary }}>{copy.expires} {new Date(link.expires).toLocaleString(locale)}</Text>
-              {link.applicant !== null && <AppButton nativeGlass compact variant="primary" title={labels.accept}
-                disabled={busy || offline} onPress={() => void linkAction(link, true)} />}
-              <AppButton compact nativeGlass variant="danger" title={link.applicant !== null ? labels.decline : copy.revoke}
-                disabled={busy || offline} onPress={() => void linkAction(link)} />
+            {links.filter(link => link.applicant === null).map(link => <View key={link.id} style={{ gap: 8 }}>
+              <GroupInviteCard invitation={link} title={copy.item(link.groupName)} expiresLabel={copy.expires}>
+                <View style={{ borderRadius: 24, overflow: 'hidden' }}>
+                  <AppButton iconOnly nativeGlass variant="danger" rightIcon="delete" title={copy.revoke}
+                    disabled={busy || offline} onPress={() => void linkAction(link)} />
+                </View>
+              </GroupInviteCard>
             </View>)}
           </ScrollView> :
           <View style={styles.content}>
@@ -140,7 +137,7 @@ export default function InviteGroupMemberScreen() {
           </View>}
         </KeyboardAvoidingView>
         <View style={[styles.actions, { marginBottom: -Math.min(24, bottom) }]}>
-          <AppButton title={byLink ? copy.send : labels.send} nativeGlass variant="primary" rightIcon={byLink ? undefined : "check"} loading={busy}
+          <AppButton title={byLink ? copy.send : labels.send} nativeGlass variant="primary" rightIcon="check" loading={busy}
             disabled={offline || (byLink ? links.length >= 10 : !username.trim()) || !user || needsSignIn} onPress={() => { if (byLink) void linkAction(); else void send(); }} />
           <AppButton title={translations.common.cancel} nativeGlass rightIcon="cancel" disabled={busy} onPress={() => router.back()} />
         </View>

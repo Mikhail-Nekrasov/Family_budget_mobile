@@ -24,7 +24,7 @@ export default function BudgetDrawerLayout() {
   const router = useRouter();
   const colorScheme = useColorScheme();
   const { translations } = useLanguage();
-  const { invitations } = useGroupDirectory();
+  const { inboxCount } = useGroupDirectory();
 
   return (
     <Drawer
@@ -106,14 +106,14 @@ export default function BudgetDrawerLayout() {
           drawerLabel: ({ color }) => (
             <View style={{ flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', opacity: offline ? 0.45 : 1 }}>
               <Text style={{ color, fontSize: 18, fontWeight: '500' }}>{translations.groups.title}</Text>
-              {invitations.length > 0 && (
+              {inboxCount > 0 && (
                 <View style={styles.invitationStatus}>
                   <View style={[styles.invitationBadge, {
                     backgroundColor: colorScheme === 'dark' ? '#38485E' : '#EDF2FA',
                     borderColor: colorScheme === 'dark' ? '#61708A' : '#CFD9E7',
                   }]}>
                     <Text style={[styles.invitationCount, { color: colorScheme === 'dark' ? '#F4F7FF' : '#273142' }]}>
-                      {invitations.length}
+                      {inboxCount}
                     </Text>
                   </View>
                   <ActionIcon name="envelope" color={typeof color === "string" ? color : "#61708A"} size={16} />

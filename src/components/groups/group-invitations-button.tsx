@@ -1,4 +1,3 @@
-import { useOffline } from '@/hooks/use-offline';
 import { ThemedGlassView } from '@/components/themed-glass-view';
 import { isGlassEffectAPIAvailable, isLiquidGlassAvailable } from 'expo-glass-effect';
 import { useRouter } from 'expo-router';
@@ -10,25 +9,24 @@ import { useLanguage } from '@/hooks/use-language';
 import { useThemeColors } from '@/hooks/use-theme-colors';
 
 export function GroupInvitationsButton() {
-  const offline = useOffline();
-  const { invitations } = useGroupDirectory();
+  const { inboxCount } = useGroupDirectory();
   const router = useRouter();
   const colors = useThemeColors();
   const { translations } = useLanguage();
-  if (invitations.length === 0) return null;
+  const disabled = inboxCount === 0;
 
   return (
-    <Pressable accessibilityRole="button" disabled={offline} accessibilityState={{ disabled: offline }}
-      accessibilityLabel={`${translations.groups.invitations} (${invitations.length})`}
+    <Pressable accessibilityRole="button" disabled={disabled} accessibilityState={{ disabled }}
+      accessibilityLabel={`${translations.groups.invitations} (${inboxCount})`}
       onPress={() => router.push('/group-invitations')}
-      style={({ pressed }) => [styles.button, { opacity: offline ? 0.45 : pressed ? 0.75 : 1 }]}>
+      style={({ pressed }) => [styles.button, { opacity: disabled ? 0.45 : pressed ? 0.75 : 1 }]}>
       {isGlassEffectAPIAvailable() && isLiquidGlassAvailable()
         ? <ThemedGlassView pointerEvents="none" glassEffectStyle="regular" style={styles.glass} />
         : <View pointerEvents="none" style={[styles.glass, { backgroundColor: colors.surface }]} />}
       <ActionIcon name="envelope" color={colors.textPrimary} size={22} />
-      <View style={styles.badge}>
-        <Text style={styles.badgeCount}>{invitations.length}</Text>
-      </View>
+      {!disabled && <View style={styles.badge}>
+        <Text style={styles.badgeCount}>{inboxCount}</Text>
+      </View>}
     </Pressable>
   );
 }

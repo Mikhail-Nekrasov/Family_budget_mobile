@@ -35,15 +35,50 @@ export function AvatarStack({ names, icons, iconColors }: { names: string[]; ico
   );
 }
 
+function GroupBadge({ iconKey, iconColor, avatar }: { iconKey?: string; iconColor?: string | null; avatar?: string }) {
+  const colors = useThemeColors();
+  return (
+    <View style={[styles.icon, { borderColor: colors.border, backgroundColor: iconColor ?? undefined }]}>
+      <GroupIcon iconKey={iconKey} color={iconColor ? iconForeground(iconColor) : colors.accent} />
+      {!!avatar && <View style={{ position: 'absolute', right: -6, bottom: -5 }}>
+        <Initials name={avatar} size={24} />
+      </View>}
+    </View>
+  );
+}
+
+export function GroupInviteCard({ invitation, title, expiresLabel, children }: {
+  invitation: { iconKey: string; iconColor: string | null; invitedBy: string; expires: number; username?: string | null };
+  title: string;
+  expiresLabel: string;
+  children?: React.ReactNode;
+}) {
+  const colors = useThemeColors();
+  const date = new Date(invitation.expires).toLocaleDateString('en-GB', {
+    day: '2-digit', month: '2-digit', year: 'numeric',
+  });
+  return (
+    <View style={groupCardLayout}>
+      <AccountCardSurface />
+      <GroupBadge iconKey={invitation.iconKey} iconColor={invitation.iconColor}
+        avatar={invitation.username ?? invitation.invitedBy} />
+      <View style={{ flex: 1, gap: 4 }}>
+        <Text style={{ color: colors.textPrimary, fontSize: 16, fontWeight: '600' }}>{title}</Text>
+        {!!invitation.username && <Text style={{ color: colors.textPrimary }}>{invitation.username}</Text>}
+        <Text style={{ color: colors.textSecondary }}>{expiresLabel} {date}</Text>
+      </View>
+      {children}
+    </View>
+  );
+}
+
 export function GroupCard({ name, members, onPress, onLongPress, iconKey, iconColor }: { name: string; members: string[]; onPress?: () => void; onLongPress?: () => void; iconKey?: string; iconColor?: string | null }) {
   const colors = useThemeColors();
   return (
     <Pressable accessibilityRole="button" onPress={onPress} onLongPress={onLongPress} delayLongPress={500}
       style={({ pressed }) => [groupCardLayout, pressed && { opacity: 0.75 }]}>
       <AccountCardSurface />
-      <View style={[styles.icon, { borderColor: colors.border, backgroundColor: iconColor ?? undefined }]}>
-        <GroupIcon iconKey={iconKey} color={iconColor ? iconForeground(iconColor) : colors.accent} />
-      </View>
+      <GroupBadge iconKey={iconKey} iconColor={iconColor} />
       <Text style={[styles.title, { color: colors.textPrimary }]}>{name}</Text>
       <AvatarStack names={members} />
     </Pressable>
