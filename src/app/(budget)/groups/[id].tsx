@@ -12,7 +12,7 @@ import { useCallback, useRef, useState } from 'react';
 import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { archiveGroup, deleteGroup, getGroup, getGroupPreference, groupMembers, listOwnedGroupAccounts, saveGroupPreference, sharedAccounts, type Group, type GroupMember, type SharedAccount } from '@/api/api-groups';
+import { listInviteLinks, archiveGroup, deleteGroup, getGroup, getGroupPreference, groupMembers, listOwnedGroupAccounts, saveGroupPreference, sharedAccounts, type Group, type GroupMember, type SharedAccount } from '@/api/api-groups';
 import { ApiError } from '@/api/api-error';
 import { AccountCardSurface } from '@/components/accounts/account-card';
 import { GroupSummaryButton } from '@/components/groups/group-summary-button';
@@ -42,6 +42,7 @@ export default function GroupScreen() {
     return group ? { group, members: group.members, shares: [], analyticsEnabled: false, ownedAccounts: [] } : undefined;
   });
   const hydrated = useRef(false);
+  const [requests, setRequests] = useState(0);
   const [refreshingPreference, setRefreshingPreference] = useState(true);
   const [failed, setFailed] = useState(false);
   const offline = useOffline();
@@ -81,10 +82,13 @@ export default function GroupScreen() {
         const currentMember = members.find((member) => String(member.userId) === userId);
         const ownedAccounts = currentMember?.role === 'ADMIN' || currentMember?.owner
           ? await listOwnedGroupAccounts(groupId).catch(() => []) : [];
-        return { group, members, shares, ownedAccounts, analyticsEnabled: preference.showInPersonalBudget };
+        const count = currentMember?.owner && group.mode === 'ACTIVE'
+          ? await listInviteLinks(groupId).then(rows => rows.filter(row => row.applicant !== null).length).catch(() => 0) : 0;
+        return { count, group, members, shares, ownedAccounts, analyticsEnabled: preference.showInPersonalBudget };
       });
       if (current === generation.current) {
         hydrated.current = true;
+        setRequests(result.count);
         setData(result);
       }
     } catch (error) {
@@ -198,7 +202,7 @@ export default function GroupScreen() {
       }} />
       <SafeAreaView edges={['left', 'right', 'bottom']} style={styles.screen}>
         {canInvite && <View style={styles.top}>
-          <AppButton title={labels.invite} nativeGlass rightSymbol="＋" disabled={offline || busy} onPress={() => router.push({ pathname: '/groups/invite', params: { groupId: String(groupId) } })} />
+          <AppButton title={requests ? labels.inviteLinks.requests + ' (' + requests + ')' : labels.invite} nativeGlass rightSymbol="＋" disabled={offline || busy} onPress={() => router.push({ pathname: '/groups/invite', params: { owner: ownMembership?.owner ? '1' : '0', groupId: String(groupId) } })} />
         </View>}
         <ScrollView showsVerticalScrollIndicator={false} contentInsetAdjustmentBehavior="never"
           keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content}

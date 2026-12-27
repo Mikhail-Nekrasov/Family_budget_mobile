@@ -173,3 +173,22 @@ export async function updateSharedAccountDisplay(groupId: number, shareId: numbe
     method: 'PUT', body: JSON.stringify({ hidden, archived, importLocal }), headers,
   }) as import('@/services/shared-account-display').SharedAccountDisplay;
 }
+
+export type InviteLink = { id: number; expires: number; username: string | null; applicant: number | null };
+export type LinkPreview = { groupId: number; name: string; member: boolean };
+export async function listInviteLinks(id: number) {
+  return await apiRequest(`/api/groups/${id}/invite-links`) as InviteLink[];
+}
+export async function createInviteLink(id: number, headers: Headers) {
+  return await apiRequest(`/api/groups/${id}/invite-links`, { method: 'POST', headers }) as { url: string; expires: number };
+}
+export async function decideInviteLink(id: number, link: InviteLink, approve: boolean, headers: Headers) {
+  await apiRequest(`/api/groups/${id}/invite-links/${link.id}`, {
+    method: 'POST', headers, body: JSON.stringify({ applicant: link.applicant, approve }),
+  });
+}
+export async function openInviteLink(token: string, action: 'preview' | 'join', headers: Headers) {
+  return await apiRequest('/api/groups/invite-links/' + action, {
+    method: 'POST', headers, body: JSON.stringify({ token }),
+  }) as LinkPreview;
+}

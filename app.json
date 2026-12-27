@@ -10,6 +10,7 @@
     "ios": {
       "usesAppleSignIn": true,
       "associatedDomains": [
+        "applinks:pandabudget.app",
         "webcredentials:pandabudget.app"
       ],
       "icon": "./assets/images/panda-app-icon.png",
@@ -20,6 +21,12 @@
       "bundleIdentifier": "com.mikhailnekrasov.familybudget"
     },
     "android": {
+      "intentFilters": [{
+        "action": "VIEW",
+        "autoVerify": true,
+        "data": [{ "scheme": "https", "host": "pandabudget.app", "path": "/invite" }],
+        "category": ["BROWSABLE", "DEFAULT"]
+      }],
       "adaptiveIcon": {
         "backgroundColor": "#E6F4FE",
         "foregroundImage": "./assets/images/android-icon-foreground.png",
