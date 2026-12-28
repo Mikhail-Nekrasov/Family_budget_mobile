@@ -7,12 +7,14 @@
 | Что разрабатываем | С чем сверяться |
 |---|---|
 | Список с вкладками | src/app/(budget)/groups/index.tsx, ScreenTabs, аналогичный экран Categories |
-| Обычная карточка группы и аватар | src/components/groups/group-card.tsx, GroupCard, Initials |
+| Обычная карточка группы и аватар | src/components/groups/group-card.tsx (GroupCard), src/components/groups/user-avatar.tsx (Initials), src/utils/user-avatar.ts (18 цветов по ID пользователя) |
 | Основное действие, отмена, возврат | AppButton, FormHeader, ScreenBackground, существующий экран той же глубины |
 | Список приглашений и переход к решению | src/app/group-invitations.tsx |
 | Общие данные групп | src/components/groups/group-directory.tsx, useGroupDirectory |
 | Доступный локальный снимок группы | src/services/group-snapshot-cache.ts, readGroupCache |
 | Внешняя ссылка | src/app/+native-intent.tsx, src/app/invite.tsx и навигация раздела Groups |
+
+Для круглых кнопок действий внутри экрана используй AppButton с iconOnly, nativeGlass и rightIcon из ActionIcon. Пример — камера в Account. Для пары «Сохранить» и «Отмена» используй AppButton с nativeGlass и иконками check и cancel соответственно. При кадрировании фото перемещается только изображение внутри неподвижной маски. Проверяй, что жесты не двигают экран и кнопки.
 
 Повторяй визуальное оформление и сценарий взаимодействия. Сверяй размеры, отступы, шрифты, иконки, цвета темы, Liquid Glass и резервное оформление, безопасные области, клавиатуру и доступность. Для кнопки с одной иконкой задай читаемое название и состояние. Не создавай второй вариант стандартного элемента ради конкретной страницы. Длинные переводы должны оставаться понятными на узком экране.
 

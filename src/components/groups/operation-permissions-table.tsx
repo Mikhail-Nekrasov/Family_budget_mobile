@@ -38,7 +38,7 @@ export function OperationPermissionsTable({ members, permissions, ready, disable
         return (
           <View key={member.userId} style={{ ...surface, padding: 8, flexDirection: 'row', alignItems: 'center', gap: 8 }}>
             <View style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: 5 }}>
-              <Initials name={member.username} size={24} />
+              <Initials userId={member.userId} name={member.username} size={24} />
               <Text style={{ flexShrink: 1, color: colors.textPrimary }}>{member.username}</Text>
             </View>
             <View style={cell}><Switch accessibilityLabel={`${member.username}: ${translations.groups.ownOperations}`}

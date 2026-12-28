@@ -1,5 +1,13 @@
 import type { Messages } from './en';
 export const fr: Messages = {
+  avatarPhoto: {
+    title: 'Photo de profil', camera: 'Prendre une photo', gallery: 'Choisir dans la galerie', remove: 'Supprimer la photo',
+    confirm: 'Supprimer la photo de profil ?', save: 'Enregistrer', cancel: 'Annuler',
+    hint: 'Faites glisser la photo et pincez pour régler le zoom',
+    permission: 'Autorisez l’accès à la caméra dans les réglages de votre appareil',
+    error: 'Échec de la mise à jour de la photo. Vérifiez votre connexion et réessayez',
+    conflict: 'La photo a changé sur un autre appareil. Vérifiez-la et réessayez',
+  },
   common: {
     confirmAction: "Confirmer",
     cancel: "Annuler",
@@ -240,6 +248,7 @@ export const fr: Messages = {
     now: "Immédiatement",
     minutes: "min",
     remove: "Supprimer le compte",
+    deleteIntro: "Voulez-vous vraiment supprimer votre compte ? Cette action est irréversible. Vos données personnelles seront supprimées de votre appareil et du serveur. Les opérations partagées resteront dans les groupes sans votre nom",
     warning: "Supprimer définitivement ? Les données personnelles, même non synchronisées, seront effacées. L’historique partagé restera anonymisé.",
     transfer: "Transférer les groupes avant la suppression",
     archive: "Continuer et archiver les autres groupes",

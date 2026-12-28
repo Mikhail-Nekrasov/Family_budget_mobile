@@ -20,7 +20,7 @@ type GroupRow = GroupDirectoryItem & { syncId: string };
 
 function ReorderableGroupCard({ group, saving }: { group: GroupRow; saving: boolean }) {
   const drag = useReorderableDrag();
-  return <GroupCard name={group.name} iconKey={group.iconKey} iconColor={group.iconColor} members={group.members.map((member) => member.username)}
+  return <GroupCard name={group.name} iconKey={group.iconKey} iconColor={group.iconColor} members={group.members}
     onLongPress={saving ? undefined : drag} />;
 }
 
@@ -65,7 +65,7 @@ export default function GroupsScreen() {
   }, [groups, order, tab]);
   const cards = useMemo(() => visible.map(group => (
     <GroupCard key={group.id} name={group.name} iconKey={group.iconKey} iconColor={group.iconColor}
-      members={group.members.map(member => member.username)}
+      members={group.members}
       onPress={() => openGroup(String(group.id), group.name)} />
   )), [visible, openGroup]);
 

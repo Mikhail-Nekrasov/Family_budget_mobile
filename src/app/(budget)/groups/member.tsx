@@ -166,7 +166,7 @@ export default function GroupMemberScreen() {
     <ScreenBackground>
       <SafeAreaView edges={['left', 'right', 'bottom']} style={styles.screen}>
         <FormHeader title={data?.member.username ?? params.name ?? labels.member}
-          right={(data || params.name) && <Initials name={data?.member.username ?? params.name ?? ''} />}
+          right={(data || params.name) && <Initials userId={memberId} name={data?.member.username ?? params.name ?? ''} />}
           onBack={() => { operation.detach(); router.back(); }} disabled={false} />
         <ScrollView style={styles.screen} contentContainerStyle={styles.content}>
           {error && <Text accessibilityRole="alert" style={{ color: colors.danger }}>{labels.memberLoadError}</Text>}

@@ -7,27 +7,21 @@ import { GROUP_ICON_PATHS, type GroupIconKey } from '@/constants/group-icons';
 import { iconForeground } from '@/constants/icon-colors';
 import { useThemeColors } from '@/hooks/use-theme-colors';
 
-export function Initials({ name, size }: { name: string; size?: number }) {
-  const colors = useThemeColors();
-  const initials = name.trim().split(/\s+/).slice(0, 2).map((part) => Array.from(part)[0]).join('').toLocaleUpperCase();
-  return (
-    <View style={[styles.avatar, size !== undefined && { width: size, height: size, borderRadius: size / 2 }, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-      <Text numberOfLines={1} style={{ color: colors.textPrimary, fontWeight: '600', fontSize: size === undefined ? undefined : size / 2 }}>{initials}</Text>
-    </View>
-  );
-}
+import { Initials, type AvatarIdentity } from '@/components/groups/user-avatar';
 
-export function AvatarStack({ names, icons, iconColors }: { names: string[]; icons?: (string | null)[]; iconColors?: (string | null | undefined)[] }) {
+export { Initials };
+
+export function AvatarStack({ names, icons, iconColors, users }: { names: string[]; users?: readonly AvatarIdentity[]; icons?: (string | null)[]; iconColors?: (string | null | undefined)[] }) {
   const colors = useThemeColors();
   return (
-    <View style={styles.stack} accessibilityLabel={names.join(', ')}>
+    <View style={styles.stack} accessibilityLabel={icons ? names.join(', ') : undefined}>
       {names.slice(0, 3).map((name, index) => (
         <View key={index} style={[index > 0 && (icons ? styles.accountOverlap : styles.overlap), { zIndex: 3 - index }]}>
           {icons ? (
             <View style={[styles.account, { backgroundColor: colors.background, borderColor: colors.border }]}>
               <IconBadge kind="account" iconKey={icons[index] ?? 'cash'} size={30} color={iconColors?.[index] ?? null} />
             </View>
-          ) : <Initials name={name} />}
+          ) : <Initials name={name} userId={users?.[index]?.userId} avatarIndex={users?.[index]?.avatarIndex} invitationId={users?.[index]?.invitationId} requestId={users?.[index]?.requestId} />}
         </View>
       ))}
       {names.length > 3 && <Text style={{ color: colors.textSecondary }}>+{names.length - 3}</Text>}
@@ -35,20 +29,21 @@ export function AvatarStack({ names, icons, iconColors }: { names: string[]; ico
   );
 }
 
-export function GroupBadge({ iconKey, iconColor, avatar }: { iconKey?: string; iconColor?: string | null; avatar?: string }) {
+export function GroupBadge({ iconKey, iconColor, avatar, userId, avatarIndex, photo, invitationId, requestId }: AvatarIdentity & { iconKey?: string; iconColor?: string | null; avatar?: string }) {
   const colors = useThemeColors();
   return (
     <View style={[styles.icon, { borderColor: colors.border, backgroundColor: iconColor ?? undefined }]}>
       <GroupIcon iconKey={iconKey} color={iconColor ? iconForeground(iconColor) : colors.accent} />
       {!!avatar && <View style={{ position: 'absolute', right: -6, bottom: -5 }}>
-        <Initials name={avatar} size={24} />
+        <Initials name={avatar} requestId={requestId} photo={photo} invitationId={invitationId} userId={userId} avatarIndex={avatarIndex} size={24} />
       </View>}
     </View>
   );
 }
 
-export function GroupInviteCard({ invitation, title, expiresLabel, children }: {
-  invitation: { iconKey: string; iconColor: string | null; invitedBy: string; expires: number; username?: string | null };
+export function GroupInviteCard({ invitation, title, expiresLabel, ownerId, children }: {
+  ownerId?: string;
+  invitation: { id?: number; invitedByPhoto?: string | null; invitedByAvatarIndex?: number; applicant?: number | null; iconKey: string; iconColor: string | null; invitedBy: string; expires: number; username?: string | null };
   title: string;
   expiresLabel: string;
   children?: React.ReactNode;
@@ -63,6 +58,8 @@ export function GroupInviteCard({ invitation, title, expiresLabel, children }: {
     <View style={groupCardLayout}>
       <AccountCardSurface />
       <GroupBadge iconKey={invitation.iconKey} iconColor={invitation.iconColor}
+        requestId={invitation.username ? invitation.id : undefined} photo={invitation.invitedByPhoto} userId={invitation.username ? invitation.applicant : ownerId}
+        avatarIndex={invitation.username ? undefined : invitation.invitedByAvatarIndex}
         avatar={invitation.username ?? invitation.invitedBy} />
       <View style={{ flex: 1, gap: 4 }}>
         <Text style={{ color: colors.textPrimary, fontSize: 16, fontWeight: '600' }}>{title}</Text>
@@ -74,7 +71,7 @@ export function GroupInviteCard({ invitation, title, expiresLabel, children }: {
   );
 }
 
-export function GroupCard({ name, members, onPress, onLongPress, iconKey, iconColor }: { name: string; members: string[]; onPress?: () => void; onLongPress?: () => void; iconKey?: string; iconColor?: string | null }) {
+export function GroupCard({ name, members, onPress, onLongPress, iconKey, iconColor }: { name: string; members: readonly (AvatarIdentity & { username: string })[]; onPress?: () => void; onLongPress?: () => void; iconKey?: string; iconColor?: string | null }) {
   const colors = useThemeColors();
   return (
     <Pressable accessibilityRole="button" onPress={onPress} onLongPress={onLongPress} delayLongPress={500}
@@ -82,7 +79,7 @@ export function GroupCard({ name, members, onPress, onLongPress, iconKey, iconCo
       <AccountCardSurface />
       <GroupBadge iconKey={iconKey} iconColor={iconColor} />
       <Text style={[styles.title, { color: colors.textPrimary }]}>{name}</Text>
-      <AvatarStack names={members} />
+      <AvatarStack names={members.map(member => member.username)} users={members} />
     </Pressable>
   );
 }
@@ -114,7 +111,6 @@ export const groupCardLayout = {
 const styles = StyleSheet.create({
   title: { flex: 1, fontWeight: '600', fontSize: 16 },
   icon: { width: 40, height: 40, borderWidth: 1, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
-  avatar: { width: 36, height: 36, borderRadius: 18, borderWidth: 1, justifyContent: 'center', alignItems: 'center' },
   account: { width: 32, height: 32, borderWidth: 1, borderRadius: 16, alignItems: 'center', justifyContent: 'center' },
   stack: { flexDirection: 'row', alignItems: 'center', gap: 3 },
   overlap: { marginLeft: -25 },

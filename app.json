@@ -66,6 +66,11 @@
       ],
       "expo-sqlite",
       "expo-image",
+      ["expo-image-picker", {
+        "cameraPermission": "Take a photo for your Family Budget profile.",
+        "photosPermission": "Choose a photo for your Family Budget profile.",
+        "microphonePermission": false
+      }],
       "expo-status-bar",
       "expo-web-browser",
       "expo-secure-store"

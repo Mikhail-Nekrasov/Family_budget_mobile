@@ -1,5 +1,13 @@
 import type { Messages } from './en';
 export const vi: Messages = {
+  avatarPhoto: {
+    title: 'Ảnh đại diện', camera: 'Chụp ảnh', gallery: 'Chọn từ thư viện', remove: 'Xóa ảnh',
+    confirm: 'Xóa ảnh đại diện?', save: 'Lưu', cancel: 'Hủy',
+    hint: 'Kéo để di chuyển ảnh và dùng hai ngón tay để thu phóng',
+    permission: 'Cho phép truy cập máy ảnh trong phần cài đặt thiết bị',
+    error: 'Không thể cập nhật ảnh. Hãy kiểm tra kết nối và thử lại',
+    conflict: 'Ảnh đã thay đổi trên thiết bị khác. Hãy kiểm tra ảnh và thử lại',
+  },
   common: {
     confirmAction: "Xác nhận",
     cancel: "Hủy",
@@ -240,6 +248,7 @@ export const vi: Messages = {
     now: "Ngay",
     minutes: "phút",
     remove: "Xóa tài khoản",
+    deleteIntro: "Bạn có chắc chắn muốn xóa tài khoản không? Thao tác này không thể hoàn tác. Dữ liệu cá nhân của bạn sẽ bị xóa khỏi thiết bị và máy chủ. Các giao dịch đã chia sẻ vẫn còn trong nhóm nhưng không hiển thị tên bạn",
     warning: "Xóa vĩnh viễn cả dữ liệu chưa đồng bộ? Lịch sử đã chia sẻ sẽ được ẩn danh.",
     transfer: "Chuyển quyền sở hữu nhóm trước khi xóa",
     archive: "Tiếp tục và lưu trữ các nhóm còn lại",

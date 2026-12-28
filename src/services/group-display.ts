@@ -19,7 +19,7 @@ export function createPreviewCache() {
       return last && last.key === key && now < last.until ? last.value : undefined;
     },
     save(key: string, value: LinkPreview, now: number) {
-      last = { key, value, until: Math.min(value.expires, now + 60_000) };
+      last = { key, value: value.invitedByPhoto ? { ...value, invitedByPhoto: undefined } : value, until: Math.min(value.expires, now + 60_000) };
     },
     clear() { last = undefined; },
   };

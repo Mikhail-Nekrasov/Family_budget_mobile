@@ -1,3 +1,4 @@
+import { PhotoProvider } from '@/components/groups/avatar-photos';
 import { PrivacyGate } from "@/components/budget-privacy";
 import { DarkTheme, DefaultTheme, Stack, ThemeProvider } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
@@ -59,7 +60,7 @@ function ProfileDatabase({ databaseName }: { databaseName: string }) {
       <SQLiteProvider databaseName={databaseName} options={profileDatabaseOptions} onInit={initializeDatabase} onError={() => setFailed(true)}>
         <ProfileBudgetBootstrap onPhaseChange={setPhase}>
           <AutomaticBudgetUpload>
-            <GroupDirectoryProvider><AppNavigation /></GroupDirectoryProvider>
+            <GroupDirectoryProvider><PhotoProvider><AppNavigation /></PhotoProvider></GroupDirectoryProvider>
           </AutomaticBudgetUpload>
         </ProfileBudgetBootstrap>
       </SQLiteProvider>

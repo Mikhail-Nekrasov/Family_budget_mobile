@@ -1,4 +1,12 @@
 export const en = {
+  avatarPhoto: {
+    title: 'Profile photo', camera: 'Take photo', gallery: 'Choose from library', remove: 'Delete photo',
+    confirm: 'Delete profile photo?', save: 'Save', cancel: 'Cancel',
+    hint: 'Drag to move the photo and pinch to zoom',
+    permission: 'Allow camera access in your device settings',
+    error: 'Could not update your photo. Check your connection and try again',
+    conflict: 'Your photo changed on another device. Review it and try again',
+  },
   common: {
     confirmAction: "Confirm",
     cancel: 'Cancel',
@@ -239,6 +247,7 @@ export const en = {
     now: "Immediately",
     minutes: "min",
     remove: "Delete account",
+    deleteIntro: "Are you sure you want to delete your account? This cannot be undone. Your personal data will be deleted from your device and the server. Shared transactions will remain in groups without your name",
     warning: "Delete permanently? Personal data will be erased, including unsynced changes. Shared history will remain anonymized.",
     transfer: "Transfer group ownership before deleting your account",
     archive: "Continue and archive remaining groups",

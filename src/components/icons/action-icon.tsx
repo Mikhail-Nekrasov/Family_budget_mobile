@@ -1,6 +1,7 @@
 import Svg, { Path } from 'react-native-svg';
 
 const ACTION_ICON_PATHS = {
+  cameraAdd: 'M14 5H9L7 8H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h15a2 2 0 0 0 2-2v-8M20.5 2v6m-2.5-3h5M15 14a3.5 3.5 0 1 1-7 0 3.5 3.5 0 1 1 7 0',
   devices: 'M12 17H2V4h17v4M5 20h6m-3-3v3M15 10h7v11h-7zM18 18.5h1',
   logoutDevices: 'M10 17H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v1M6 20h3M14 9h6a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-6a2 2 0 0 1-2-2v-9a2 2 0 0 1 2-2M15 13l4 4m0-4-4 4',
   linkApple: 'M9.8 13.9a4.5 4.5 0 0 0 6.4 0l4-4a4.5 4.5 0 0 0-6.4-6.4L11.6 5.7M14.2 10.1a4.5 4.5 0 0 0-6.4 0l-4 4a4.5 4.5 0 0 0 6.4 6.4l2.2-2.2',

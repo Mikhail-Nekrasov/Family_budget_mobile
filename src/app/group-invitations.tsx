@@ -103,10 +103,11 @@ export default function GroupInvitationScreen() {
               <Text style={[styles.title, styles.details, { color: colors.textPrimary }]}>
                 {labels.inviteLinks.application(request.link.username ?? '', request.link.groupName)}
               </Text>
-              <Initials name={request.link.username ?? '?'} />
+              <Initials requestId={request.link.id} userId={request.link.applicant} name={request.link.username ?? '?'} />
             </View>}
             {invitation && <View style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-              <GroupBadge iconKey={invitation.iconKey} iconColor={invitation.iconColor} />
+              <GroupBadge iconKey={invitation.iconKey} iconColor={invitation.iconColor}
+                invitationId={invitation.id} avatar={invitation.invitedByUsername} avatarIndex={invitation.invitedByAvatarIndex} />
               <View style={styles.details}>
                 <Text style={[styles.title, { color: colors.textPrimary }]}>{invitation.groupName}</Text>
                 {!!invitation.groupDescription && <Text style={{ color: colors.textSecondary }}>{invitation.groupDescription}</Text>}
@@ -130,7 +131,7 @@ export default function GroupInvitationScreen() {
             {invitations.length > 0 && <Text accessibilityRole="header"
               style={[styles.title, { color: colors.textPrimary }]}>{labels.invitations}</Text>}
             {invitations.map((item) => (
-              <GroupCard key={item.id} name={item.groupName} members={[item.invitedByUsername]}
+              <GroupCard key={item.id} name={item.groupName} members={[{ invitationId: item.id, username: item.invitedByUsername, avatarIndex: item.invitedByAvatarIndex }]}
                 iconKey={item.iconKey} iconColor={item.iconColor}
                 onPress={() => { setFailed(false); setInvitation(item); }} />
             ))}
@@ -138,7 +139,7 @@ export default function GroupInvitationScreen() {
               style={[styles.title, { color: colors.textPrimary, marginTop: invitations.length ? 12 : 0 }]}>{labels.inviteLinks.requests}</Text>}
             {requests.map(({ link }) => (
               <GroupCard key={'request-' + link.id} name={labels.inviteLinks.application(link.username ?? '', link.groupName)}
-                members={[link.username ?? '']} iconKey={link.iconKey} iconColor={link.iconColor}
+                members={[{ username: link.username ?? '', requestId: link.id, userId: link.applicant }]} iconKey={link.iconKey} iconColor={link.iconColor}
                 onPress={() => { setFailed(false); selectRequest(link.id); }} />
             ))}
             {!inboxCount && inboxReady && !loadFailed && <Text style={{ color: colors.textSecondary }}>{labels.noInvitations}</Text>}

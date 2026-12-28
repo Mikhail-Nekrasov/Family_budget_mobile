@@ -141,7 +141,7 @@ export function AssignOwnerForm({ fromAccount }: { fromAccount: boolean }) {
               onPress={() => setSelected(member.userId)}
               style={[groupCardLayout, member.eligible ? null : { backgroundColor: colors.surface, opacity: 0.6 }]}>
               {member.eligible && <AccountCardSurface />}
-              <Initials name={member.username} />
+              <Initials userId={member.userId} name={member.username} />
               <Text style={{ flex: 1, color: colors.textPrimary }}>{member.username}</Text>
               {member.eligible && <View style={{ width: 23, height: 23, borderRadius: 12, borderWidth: 1,
                 borderColor: selected === member.userId ? colors.accent : colors.border, justifyContent: 'center', alignItems: 'center' }}>

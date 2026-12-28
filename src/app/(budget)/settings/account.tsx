@@ -17,7 +17,8 @@ import { FormHeader } from '@/components/form-header';
 import { ActionIcon } from '@/components/icons/action-icon';
 import { ThemedGlassView } from '@/components/themed-glass-view';
 import { useGroupDirectory } from '@/components/groups/group-directory';
-import { GroupCard, Initials } from '@/components/groups/group-card';
+import { AccountPhoto } from '@/components/groups/account-photo';
+import { GroupCard } from '@/components/groups/group-card';
 import { PasswordField, Strength } from '@/components/password-fields';
 import { ScreenBackground } from '@/components/screen-background';
 import { useLanguage } from '@/hooks/use-language';
@@ -36,7 +37,7 @@ function DeleteIntroPanda() {
   const scale = Math.min(cover, Math.max(0, height - top - insets.bottom - 80) / frame.height);
   return <Image source={require('../../../../assets/images/panda-delete-intro.png')} resizeMode="contain"
     accessible={false} pointerEvents="none" style={{
-      position: 'absolute', top, left: (width - SPLASH_FRAME.width * cover) / 2 + frame.x * cover
+      marginTop: top - insets.top - 56, marginLeft: (width - SPLASH_FRAME.width * cover) / 2 + frame.x * cover
         + frame.width * (cover - scale) / 2,
       width: frame.width * scale, height: frame.height * scale,
     }} />;
@@ -279,16 +280,19 @@ export default function SecurityScreen() {
           <ActionIcon name="delete" color={c.danger} size={24} />
         </Pressable>
       ) : null} />
-    {page === 'deleteIntro' && <DeleteIntroPanda />}
     <SafeAreaView edges={['bottom']} style={{ flex: 1 }}>
-      {page === 'deleteIntro' ? <View style={{ flex: 1 }} /> : <ScrollView key={page} style={{ flex: 1 }} automaticallyAdjustKeyboardInsets keyboardShouldPersistTaps="handled"
+      {page === 'deleteIntro' ? (
+        <ScrollView style={{ flex: 1 }} contentContainerStyle={{ gap: 20, paddingBottom: 20 }}
+          contentInsetAdjustmentBehavior="never" alwaysBounceVertical={false}>
+          <DeleteIntroPanda />
+          <Text style={[card, { marginHorizontal: 20, textAlign: 'center', lineHeight: 23 }]}>{s.deleteIntro}</Text>
+        </ScrollView>
+      ) : <ScrollView key={page} style={{ flex: 1 }} automaticallyAdjustKeyboardInsets keyboardShouldPersistTaps="handled"
         contentContainerStyle={{ padding: 20, gap: 12 }}>
         {page === 'main' && <>
-          <View style={{ alignItems: 'center', gap: 8 }}><Initials name={user?.username ?? ''} size={64} />
+          <View style={{ alignItems: 'center', gap: 20, marginBottom: 8 }}><AccountPhoto disabled={disabled} />
             <Text style={{ color, fontWeight: '600', fontSize: 20 }}>{user?.username}</Text></View>
           <Text style={card}>{profile?.email ?? (profile ? s.needEmail : '—')}</Text>
-          <Text style={{color}}>{s.date}</Text>
-          <Text style={card}>{profile?.registeredAt ? display(profile.registeredAt) : '—'}</Text>
           <Text style={{ color, fontWeight: '600' }}>{a.methods}</Text>
           {(['password','email'] as const).map(item =>
             <AppButton key={item} nativeGlass rightIcon={item === 'password' ? 'key' : 'envelope'} title={labels[item]} disabled={disabled || !profile?.email || (!available && (item === 'email' ? profile.apple : profile.appleOnly))} onPress={() => begin(item)} />)}
@@ -321,7 +325,7 @@ export default function SecurityScreen() {
           const details = groups.find(item => item.id === group.id);
           return <View key={group.id} style={{ opacity: disabled ? 0.45 : 1 }}>
             <GroupCard name={group.name} iconKey={details?.iconKey} iconColor={details?.iconColor}
-              members={details?.members.map(member => member.username) ?? []}
+              members={details?.members ?? []}
               onPress={disabled ? undefined : () => router.push({ pathname: '/settings/assign-owner',
                 params: { groupId: String(group.id), name: group.name } })} />
           </View>;

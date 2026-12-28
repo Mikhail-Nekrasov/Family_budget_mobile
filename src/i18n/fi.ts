@@ -1,5 +1,13 @@
 import type { Messages } from './en';
 export const fi: Messages = {
+  avatarPhoto: {
+    title: 'Profiilikuva', camera: 'Ota kuva', gallery: 'Valitse galleriasta', remove: 'Poista kuva',
+    confirm: 'Poistetaanko profiilikuva?', save: 'Tallenna', cancel: 'Peruuta',
+    hint: 'Siirrä kuvaa vetämällä ja muuta kokoa kahdella sormella',
+    permission: 'Salli kameran käyttö laitteen asetuksissa',
+    error: 'Kuvan päivitys epäonnistui. Tarkista yhteys ja yritä uudelleen',
+    conflict: 'Kuva vaihtui toisella laitteella. Tarkista kuva ja yritä uudelleen',
+  },
   common: {
     confirmAction: "Vahvista",
     cancel: 'Peruuta',
@@ -240,6 +248,7 @@ export const fi: Messages = {
     now: "Heti",
     minutes: "min",
     remove: "Poista tili",
+    deleteIntro: "Haluatko varmasti poistaa tilisi? Tätä ei voi perua. Henkilötietosi poistetaan laitteeltasi ja palvelimelta. Jaetut tapahtumat säilyvät ryhmissä ilman nimeäsi",
     warning: "Poistetaanko tili pysyvästi? Myös synkronoimattomat tiedot poistetaan. Jaettu historia säilyy nimettömänä.",
     transfer: "Siirrä ryhmien omistus ennen poistamista",
     archive: "Jatka ja arkistoi muut ryhmät",

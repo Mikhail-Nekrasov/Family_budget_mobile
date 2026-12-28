@@ -133,7 +133,7 @@ export function GroupSummarySources({ onClose, selection, onApply }: {
             backgroundColor: background ?? colors.background }}>
             <GroupIcon iconKey={source.group.iconKey} color={background ? iconForeground(background) : colors.accent} />
           </View>
-        ) : <Initials name={user?.username ?? name} size={40} />}
+        ) : <Initials userId={user?.userId} name={user?.username ?? name} size={40} />}
         <Text style={{ flex: 1, color: colors.textPrimary, fontSize: 16 }}>{name}</Text>
         <View style={{ width: 24, height: 24, borderRadius: 6, borderWidth: 1,
           borderColor: checked ? colors.accent : colors.border, alignItems: 'center', justifyContent: 'center' }}>

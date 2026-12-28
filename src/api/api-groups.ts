@@ -2,7 +2,7 @@ import { apiRequest } from '@/api/api-client';
 
 export type Group = { id: number; ownerId: number; name: string; createdAt?: string; description?: string; iconKey?: string; iconColor?: string | null; mode: 'ACTIVE' | 'ARCHIVED' | 'READ_ONLY' };
 export type GroupMember = { userId: number; username: string; role: 'OWNER' | 'ADMIN' | 'MEMBER'; owner: boolean; joinedAt?: string };
-export type GroupInvitation = { id: number; groupId: number; groupName: string; invitedByUsername: string; iconKey?: string; iconColor?: string | null; groupDescription?: string; memberCount?: number };
+export type GroupInvitation = { id: number; groupId: number; groupName: string; invitedByUsername: string; invitedByAvatarIndex?: number; iconKey?: string; iconColor?: string | null; groupDescription?: string; memberCount?: number };
 export type SharedAccount = {
   display?: import('@/services/shared-account-display').SharedAccountDisplay | null;
   id: number; version: number; accountId: number | null; accountSyncId: string;
@@ -174,9 +174,9 @@ export async function updateSharedAccountDisplay(groupId: number, shareId: numbe
   }) as import('@/services/shared-account-display').SharedAccountDisplay;
 }
 
-type InvitationDetails = { invitedBy: string; iconKey: string; iconColor: string | null; expires: number };
+type InvitationDetails = { invitedByAvatarIndex?: number; invitedBy: string; iconKey: string; iconColor: string | null; expires: number };
 export type InviteLink = InvitationDetails & { id: number; groupName: string; username: string | null; applicant: number | null };
-export type LinkPreview = InvitationDetails & { groupId: number; name: string; member: boolean };
+export type LinkPreview = InvitationDetails & { invitedByPhoto?: string | null; groupId: number; name: string; member: boolean };
 export type OwnedLink = { groupId: number; link: InviteLink };
 export type GroupInbox = { invitations: GroupInvitation[]; links: OwnedLink[] };
 

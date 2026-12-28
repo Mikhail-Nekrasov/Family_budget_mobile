@@ -243,7 +243,7 @@ export default function GroupScreen() {
                 }}
                 style={({ pressed }) => [groupCardLayout, { opacity: self && archived ? 0.55 : pressed ? 0.75 : 1 }]}>
                 <AccountCardSurface />
-                <Initials name={member.username} />
+                <Initials userId={member.userId} name={member.username} />
                 <Text style={[styles.name, { color: colors.textPrimary }]}>{member.username}</Text>
                 {(self || member.owner) && <Text style={{ color: colors.textSecondary }}>
                   {self ? labels.you : labels.roleOwner}

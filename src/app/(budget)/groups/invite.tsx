@@ -130,7 +130,7 @@ export default function InviteGroupMemberScreen() {
             {!!notice && <Text style={{ color: colors.textPrimary }}>{notice}</Text>}
             {links.length >= 10 && <Text style={{ color: colors.textPrimary }}>{copy.limit}</Text>}
             {links.filter(link => link.applicant === null).map(link => <View key={link.id} style={{ gap: 8 }}>
-              <GroupInviteCard invitation={link} title={copy.item(link.groupName)} expiresLabel={copy.expires}>
+              <GroupInviteCard ownerId={uid} invitation={link} title={copy.item(link.groupName)} expiresLabel={copy.expires}>
                 <View style={{ borderRadius: 24, overflow: 'hidden' }}>
                   <AppButton iconOnly nativeGlass variant="danger" rightIcon="delete" title={copy.revoke}
                     disabled={busy || offline} onPress={() => confirmRevoke(link)} />
