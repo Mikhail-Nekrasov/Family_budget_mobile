@@ -1,3 +1,4 @@
+import { usePendingSave } from '@/hooks/use-pending-save';
 import { showAlert } from '@/components/show-alert';
 import { useOffline } from '@/hooks/use-offline';
 import { rememberMemberPreview } from '@/services/group-member-preview';
@@ -36,19 +37,20 @@ export default function GroupScreen() {
   const colors = useThemeColors();
   const [permissionAccount, setPermissionAccount] = useState<{ id: number; name: string }>();
   const permissionsBusy = useRef(false);
-  const { groups: directory } = useGroupDirectory();
-  const [data, setData] = useState<{ group: Group; members: GroupMember[]; shares: SharedAccount[]; analyticsEnabled: boolean; ownedAccounts: { id: number; name: string }[] } | undefined>(() => {
+  const { groups: directory, refresh: refreshDirectory, preferences, rememberPreference } = useGroupDirectory();
+  const [data, setData] = useState<{ group: Group; members: GroupMember[]; shares: SharedAccount[]; analyticsEnabled?: boolean; ownedAccounts: { id: number; name: string }[] } | undefined>(() => {
     const group = userId ? directory.find(({ id }) => id === groupId) : undefined;
-    return group ? { group, members: group.members, shares: [], analyticsEnabled: false, ownedAccounts: [] } : undefined;
+    return group ? { group, members: group.members, shares: [], analyticsEnabled: preferences.get(groupId), ownedAccounts: [] } : undefined;
   });
   const hydrated = useRef(false);
-  const [refreshingPreference, setRefreshingPreference] = useState(true);
+  const preferenceVersion = useRef(0);
   const [failed, setFailed] = useState(false);
   const offline = useOffline();
-  const [busy, setBusy] = useState(false);
+  const operation = usePendingSave(`group:${userId}:${groupId}`);
+  const busy = operation.busy;
   const generation = useRef(0);
-  const pending = useRef(false);
   const analyticsPending = useRef(false);
+  const analytics = usePendingSave(`analytics:${userId}:${groupId}`);
   const analyticsRequested = useRef<boolean | undefined>(undefined);
   const [optimisticAnalytics, setOptimisticAnalytics] = useState<boolean>();
 
@@ -56,7 +58,7 @@ export default function GroupScreen() {
     if (!userId || !Number.isSafeInteger(groupId)) return;
     const current = ++generation.current;
     setFailed(false);
-    setRefreshingPreference(true);
+    const version = preferenceVersion.current;
     try {
       if (!hydrated.current) {
         const cache = await readGroupCache(database).catch(() => undefined);
@@ -67,35 +69,41 @@ export default function GroupScreen() {
           const member = members?.find(({ userId: id }) => String(id) === userId);
           const ownedAccounts = member?.owner || member?.role === 'ADMIN' ? snapshot?.accounts ?? [] : [];
           setData((existing) => ({
-            group: item.source.group, members: members ?? existing?.members ?? [],
+            group: existing?.group ?? item.source.group,
+            members: existing?.members.length ? existing.members : members ?? [],
             shares: snapshot?.shares.map(({ account }) => account) ?? [],
-            analyticsEnabled: item.source.showInPersonalBudget, ownedAccounts,
+            analyticsEnabled: existing?.analyticsEnabled ?? item.source.showInPersonalBudget, ownedAccounts,
           }));
         }
       }
       if (offline || current !== generation.current) return;
       const result = await withBudgetSession(userId, async () => {
-        const [group, members, shares, preference] = await Promise.all([
-          getGroup(groupId), groupMembers(groupId), sharedAccounts(groupId), getGroupPreference(groupId),
+        const preference = getGroupPreference(groupId).then(value => {
+          if (current === generation.current && version === preferenceVersion.current && !analyticsPending.current) {
+            rememberPreference(groupId, value.showInPersonalBudget);
+          }
+          return value;
+        });
+        const [group, members, shares, saved] = await Promise.all([
+          getGroup(groupId), groupMembers(groupId), sharedAccounts(groupId), preference,
         ]);
         const currentMember = members.find((member) => String(member.userId) === userId);
         const ownedAccounts = currentMember?.role === 'ADMIN' || currentMember?.owner
           ? await listOwnedGroupAccounts(groupId).catch(() => []) : [];
-        return { group, members, shares, ownedAccounts, analyticsEnabled: preference.showInPersonalBudget };
+        return { group, members, shares, ownedAccounts, analyticsEnabled: saved.showInPersonalBudget };
       });
       if (current === generation.current) {
         hydrated.current = true;
-        setData(result);
+        const currentPreference = version === preferenceVersion.current && !analyticsPending.current;
+        setData(old => currentPreference ? result : { ...result, analyticsEnabled: old?.analyticsEnabled });
       }
     } catch (error) {
       if (current === generation.current) {
         setFailed(true);
         if (error instanceof ApiError && [401, 403, 404].includes(error.status)) setData(undefined);
       }
-    } finally {
-      if (current === generation.current) setRefreshingPreference(false);
     }
-  }, [database, groupId, offline, userId, withBudgetSession]);
+  }, [database, groupId, offline, userId, withBudgetSession, rememberPreference]);
 
   useFocusEffect(useCallback(() => {
     void refresh();
@@ -104,9 +112,12 @@ export default function GroupScreen() {
 
   async function changeAnalytics(enabled: boolean) {
     if (offline || !userId) return;
+    if (analytics.busy && !analyticsPending.current) return;
+    ++preferenceVersion.current;
     analyticsRequested.current = enabled;
     setOptimisticAnalytics(enabled);
-    if (analyticsPending.current) return;
+    const task = analytics.begin();
+    if (!task) return;
     analyticsPending.current = true;
     try {
       while (analyticsRequested.current !== undefined) {
@@ -116,40 +127,44 @@ export default function GroupScreen() {
           await saveGroupPreference(groupId, choice, headers);
           await writeGroupSummaryPreference(database, groupId, 'showInPersonalBudget', choice);
         });
+        ++preferenceVersion.current;
+        rememberPreference(groupId, choice);
         setData((current) => current && { ...current, analyticsEnabled: choice });
         publishBudgetMutation(database);
       }
     } catch {
       analyticsRequested.current = undefined;
-      showAlert(labels.includeInSummary, labels.editError);
+      if (task.visible()) showAlert(labels.includeInSummary, labels.editError);
     } finally {
       analyticsPending.current = false;
+      task.finish();
       setOptimisticAnalytics(undefined);
     }
   }
 
   async function changeArchiveStatus(archived: boolean) {
-    if (offline || !userId || pending.current) return;
-    pending.current = true;
-    setBusy(true);
+    if (offline || !userId || busy) return;
+    const task = operation.begin();
+    if (!task) return;
     try {
       const group = await withBudgetSession(userId, (headers) => archiveGroup(groupId, archived, headers));
       await cacheGroupMode(database, group);
       if (!archived) {
         const preference = await getGroupPreference(groupId).catch(() => undefined);
         if (preference) {
+          rememberPreference(groupId, preference.showInPersonalBudget);
           await writeGroupSummaryPreference(database, groupId, 'showInPersonalBudget', preference.showInPersonalBudget);
           await writeGroupSummaryPreference(database, groupId, 'selectedInSummary', preference.selectedInSummary);
         }
       }
       setData((current) => current && { ...current, group });
       publishBudgetMutation(database);
-      router.dismissTo({ pathname: '/groups', params: { tab: archived ? 'active' : 'archived', changed: String(Date.now()) } });
+      if (!task.visible()) void refreshDirectory();
+      if (task.visible()) router.dismissTo({ pathname: '/groups', params: { tab: archived ? 'active' : 'archived', changed: String(Date.now()) } });
     } catch {
-      showAlert(archived ? labels.archive : labels.restore, labels.archiveError, [{ text: translations.common.ok }]);
+      if (task.visible()) showAlert(archived ? labels.archive : labels.restore, labels.archiveError, [{ text: translations.common.ok }]);
     } finally {
-      pending.current = false;
-      setBusy(false);
+      task.finish();
     }
   }
 
@@ -161,18 +176,18 @@ export default function GroupScreen() {
   }
 
   async function removeGroup() {
-    if (offline || !userId || pending.current) return;
-    pending.current = true;
-    setBusy(true);
+    if (offline || !userId || busy) return;
+    const task = operation.begin();
+    if (!task) return;
     try {
       await withBudgetSession(userId, (headers) => deleteGroup(groupId, headers));
-      router.back();
+      if (!task.visible()) void refreshDirectory();
+      if (task.visible()) router.back();
     } catch (error) {
       const message = error instanceof ApiError && error.status === 409 ? labels.deleteHistory : labels.deleteError;
-      showAlert(labels.delete, message, [{ text: translations.common.ok }]);
+      if (task.visible()) showAlert(labels.delete, message, [{ text: translations.common.ok }]);
     } finally {
-      pending.current = false;
-      setBusy(false);
+      task.finish();
     }
   }
 
@@ -185,16 +200,22 @@ export default function GroupScreen() {
 
   const ownMembership = data?.members.find((member) => String(member.userId) === userId);
   const archived = data?.group.mode === 'ARCHIVED';
-  const analyticsEnabled = !archived && (optimisticAnalytics ?? data?.analyticsEnabled ?? false);
+  const analyticsEnabled = !archived && (optimisticAnalytics ?? preferences.get(groupId) ?? data?.analyticsEnabled ?? false);
   const canInvite = data?.group.mode === 'ACTIVE' && Boolean(ownMembership?.owner || ownMembership?.role === 'ADMIN');
+
+  const available = Boolean(data);
+  const analyticsDisabled = offline || !analyticsEnabled;
+  const headerRight = useCallback(() => available
+    ? <GroupSummaryButton groupId={groupId} disabled={analyticsDisabled} />
+    : null, [available, groupId, analyticsDisabled]);
+  const headerItems = useCallback(() => available ? [
+    { type: 'custom' as const, element: <GroupSummaryButton groupId={groupId} disabled={analyticsDisabled} />, hidesSharedBackground: true },
+  ] : [], [available, groupId, analyticsDisabled]);
 
   return (
     <ScreenBackground>
       <Stack.Screen options={{ title: data?.group.name ?? name ?? labels.title,
-        headerRight: () => data ? <GroupSummaryButton groupId={groupId} disabled={offline || refreshingPreference || failed || !analyticsEnabled || archived} /> : null,
-        unstable_headerRightItems: () => data ? [
-          { type: 'custom', element: <GroupSummaryButton groupId={groupId} disabled={offline || refreshingPreference || failed || !analyticsEnabled || archived} />, hidesSharedBackground: true },
-        ] : [],
+        headerRight, unstable_headerRightItems: headerItems,
       }} />
       <SafeAreaView edges={['left', 'right', 'bottom']} style={styles.screen}>
         {canInvite && <View style={styles.top}>
@@ -269,7 +290,7 @@ export default function GroupScreen() {
           </View>
         )}
         <FormScreen visible={permissionAccount !== undefined}
-          onBack={() => { if (!permissionsBusy.current) setPermissionAccount(undefined); }}>
+          onBack={() => { permissionsBusy.current = false; setPermissionAccount(undefined); }}>
           {permissionAccount && <AccountPermissionsScreen groupId={groupId}
             accountId={permissionAccount.id} accountName={permissionAccount.name} includeCurrentUser
             onBusyChange={(value) => { permissionsBusy.current = value; }}

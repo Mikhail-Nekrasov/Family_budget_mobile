@@ -100,7 +100,14 @@ export default function BudgetDrawerLayout() {
 
       <Drawer.Screen
         name="groups"
-        listeners={{ drawerItemPress: (event) => { if (offline) event.preventDefault(); } }}
+        listeners={({ navigation }) => ({
+          drawerItemPress: (event) => {
+            event.preventDefault();
+            if (offline) return;
+            router.navigate('/groups');
+            navigation.closeDrawer();
+          },
+        })}
         options={{
           popToTopOnBlur: true,
           drawerLabel: ({ color }) => (

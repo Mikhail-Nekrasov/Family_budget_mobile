@@ -10,6 +10,7 @@ const ACTION_ICON_PATHS = {
   logout: 'M10 3H4v18h6M10 12h11m-5-5 5 5-5 5',
   key: 'M14 12a5.5 5.5 0 1 0-2-2L3 19v3h4v-3h3v-3z',
   check: 'M5 12l4 4L19 6',
+  decline: 'M5 5l14 14M19 5 5 19',
   cancel: 'M19 12H5m6-6-6 6 6 6',
   delete: 'M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 10v7m4-7v7',
   archive: 'M3 4h18v5H3zM5 9v11h14V9M10 13h4',

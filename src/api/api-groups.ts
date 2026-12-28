@@ -2,7 +2,7 @@ import { apiRequest } from '@/api/api-client';
 
 export type Group = { id: number; ownerId: number; name: string; createdAt?: string; description?: string; iconKey?: string; iconColor?: string | null; mode: 'ACTIVE' | 'ARCHIVED' | 'READ_ONLY' };
 export type GroupMember = { userId: number; username: string; role: 'OWNER' | 'ADMIN' | 'MEMBER'; owner: boolean; joinedAt?: string };
-export type GroupInvitation = { id: number; groupId: number; groupName: string; invitedByUsername: string; groupDescription?: string; memberCount?: number };
+export type GroupInvitation = { id: number; groupId: number; groupName: string; invitedByUsername: string; iconKey?: string; iconColor?: string | null; groupDescription?: string; memberCount?: number };
 export type SharedAccount = {
   display?: import('@/services/shared-account-display').SharedAccountDisplay | null;
   id: number; version: number; accountId: number | null; accountSyncId: string;

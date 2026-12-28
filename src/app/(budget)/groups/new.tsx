@@ -1,3 +1,4 @@
+import { usePendingSave } from '@/hooks/use-pending-save';
 import { showAlert } from '@/components/show-alert';
 import { useOffline } from '@/hooks/use-offline';
 import { useBudgetSyncStatus } from '@/hooks/use-budget-download-revision';
@@ -38,7 +39,7 @@ export default function NewGroupScreen() {
   const sharingBusy = useRef(false);
   const shareCommands = useRef(new Map<string, string>());
   const [sharingWritable, setSharingWritable] = useState(true);
-  const { waitForRefresh } = useGroupDirectory();
+  const { waitForRefresh, refresh: refreshDirectory } = useGroupDirectory();
   const { user, needsSignIn, withBudgetSession } = useBudgetAuth();
   const { refresh: refreshBudget } = useBudgetSyncStatus();
   const offline = useOffline();
@@ -59,8 +60,8 @@ export default function NewGroupScreen() {
   const ready = editId === undefined || editId === loadedId;
   const canEdit = editId === undefined || canEditGroup;
   const title = editId === undefined ? labels.newGroup : labels.groupSettings;
-  const [saving, setSaving] = useState(false);
-  const pending = useRef(false);
+  const operation = usePendingSave(`group:${user?.userId}:${editId ?? "create"}`);
+  const saving = operation.busy;
   const label = [styles.label, { color: colors.textPrimary }];
   const input = [styles.input, { color: colors.textPrimary, backgroundColor: colors.surface, borderColor: colors.border }];
 
@@ -87,9 +88,9 @@ export default function NewGroupScreen() {
   }, [editId, userId, waitForRefresh, withBudgetSession]);
 
   async function save() {
-    if (!user || needsSignIn || !ready || !name.trim() || pending.current) return;
-    pending.current = true;
-    setSaving(true);
+    if (!user || needsSignIn || !ready || !name.trim() || saving) return;
+    const task = operation.begin();
+    if (!task) return;
     try {
       const details = { name: name.trim(), description, iconKey, iconColor, showInPersonalBudget };
       if (editId === undefined) {
@@ -107,6 +108,7 @@ export default function NewGroupScreen() {
             // The group is already saved. Continue with the remaining account choices.
           }
           if (Object.keys(unresolved).length > 0) {
+            if (!task.visible()) { refreshBudget(); void refreshDirectory(); return; }
             setDraftShares(unresolved);
             setCreatedId(group.id);
             setLoadedId(group.id);
@@ -123,29 +125,29 @@ export default function NewGroupScreen() {
         await withBudgetSession(user.userId, (headers) => updateGroup(editId, { name, description, iconKey, iconColor }, headers));
       }
       refreshBudget();
-      router.back();
+      if (!task.visible()) void refreshDirectory();
+      if (task.visible()) router.back();
     } catch (error) {
       const message = editId !== undefined ? labels.editError : error instanceof ApiError && error.status === 403 ? labels.subscriptionRequired : labels.createError;
-      showAlert(title, message, [{ text: translations.common.ok }]);
+      if (task.visible()) showAlert(title, message, [{ text: translations.common.ok }]);
     } finally {
-      pending.current = false;
-      setSaving(false);
+      task.finish();
     }
   }
 
   async function leave() {
-    if (!userId || editId === undefined || isOwner || pending.current) return;
-    pending.current = true;
-    setSaving(true);
+    if (!userId || editId === undefined || isOwner || saving) return;
+    const task = operation.begin();
+    if (!task) return;
     try {
       await withBudgetSession(userId, (headers) => leaveGroup(editId, headers));
       refreshBudget();
-      router.dismissTo('/groups');
+      if (!task.visible()) void refreshDirectory();
+      if (task.visible()) router.dismissTo('/groups');
     } catch {
-      showAlert(labels.leave, labels.leaveError, [{ text: translations.common.ok }]);
+      if (task.visible()) showAlert(labels.leave, labels.leaveError, [{ text: translations.common.ok }]);
     } finally {
-      pending.current = false;
-      setSaving(false);
+      task.finish();
     }
   }
 
@@ -169,7 +171,7 @@ export default function NewGroupScreen() {
   return (
     <ScreenBackground>
       <SafeAreaView edges={['left', 'right', 'bottom']} style={styles.screen}>
-        <FormHeader title={title} disabled={saving} onBack={() => router.back()} />
+        <FormHeader title={title} disabled={false} onBack={() => { operation.detach(); router.back(); }} />
         <KeyboardAvoidingView style={styles.screen} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
           {ready ? <ScrollView style={styles.screen} contentContainerStyle={styles.content}
             keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag">

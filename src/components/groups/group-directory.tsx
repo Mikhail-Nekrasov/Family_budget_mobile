@@ -1,3 +1,7 @@
+import { useSQLiteContext } from 'expo-sqlite';
+import { readGroupCache } from '@/services/group-snapshot-cache';
+import { cachedDirectory, createPreviewCache } from '@/services/group-display';
+import { ApiError } from '@/api/api-error';
 import { summarizeInbox, liveLinks } from '@/services/group-inbox';
 import { useOffline } from '@/hooks/use-offline';
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type PropsWithChildren } from 'react';
@@ -7,6 +11,10 @@ import { useBudgetAuth } from '@/components/budget-auth';
 export type GroupDirectoryItem = Group & { members: GroupMember[] };
 type Directory = { groups: GroupDirectoryItem[]; order: GroupOrder };
 type DirectoryContext = Directory & GroupInbox & {
+  ready: boolean;
+  previews: ReturnType<typeof createPreviewCache>;
+  preferences: ReadonlyMap<number, boolean>;
+  rememberPreference: (id: number, enabled: boolean) => void;
   requests: OwnedLink[];
   inboxCount: number;
   inboxFailed: boolean;
@@ -25,7 +33,37 @@ export function GroupDirectoryProvider({ children }: PropsWithChildren) {
 function DirectoryProvider({ children, userId }: PropsWithChildren<{ userId?: string }>) {
   const offline = useOffline();
   const { withBudgetSession } = useBudgetAuth();
+  const database = useSQLiteContext();
+  const [previews] = useState(createPreviewCache);
   const [directory, setDirectory] = useState(empty);
+  const [ready, setReady] = useState(false);
+  const [preferences, setPreferences] = useState<ReadonlyMap<number, boolean>>(() => new Map());
+  const rememberPreference = useCallback((id: number, enabled: boolean) => {
+    setPreferences(previous => previous.get(id) === enabled ? previous : new Map(previous).set(id, enabled));
+  }, []);
+  const received = useRef(false);
+  const orderVersion = useRef(0);
+
+  useEffect(() => {
+    if (!userId) return;
+    let live = true;
+    void readGroupCache(database).then(cache => {
+      if (!live || !cache) return;
+      if (!received.current && cache.groups.length) {
+        const groups = cachedDirectory(cache.groups);
+        setDirectory(old => ({ ...old, groups }));
+        setReady(true);
+      }
+      setPreferences(previous => {
+        const values = new Map(previous);
+        for (const { source } of cache.groups) {
+          if (!values.has(source.group.id)) values.set(source.group.id, source.showInPersonalBudget);
+        }
+        return values;
+      });
+    }).catch(() => { /* An unreadable snapshot must not prevent a network refresh. */ });
+    return () => { live = false; };
+  }, [database, userId]);
   const [loading, setLoading] = useState(false);
   const [failed, setFailed] = useState(false);
   const generation = useRef(0);
@@ -79,23 +117,36 @@ function DirectoryProvider({ children, userId }: PropsWithChildren<{ userId?: st
     const current = ++generation.current;
     setLoading(true);
     setFailed(false);
-    const request = Promise.all([
-      withBudgetSession(userId, async () => {
-        const [groups, order] = await Promise.all([getGroupDirectory(), getGroupOrder()]);
-        return { groups, order };
-      }),
-      refreshInvitations(),
-    ]).then(([result]) => {
-      if (current === generation.current) setDirectory(result);
-    }, () => {
-      if (current === generation.current) setFailed(true);
+    void refreshInvitations();
+    const version = orderVersion.current;
+    const request = withBudgetSession(userId, async () => {
+      const [groups, order] = await Promise.all([
+        getGroupDirectory(), getGroupOrder().catch(() => undefined),
+      ]);
+      return { groups, order };
+    }).then(({ groups, order }) => {
+      if (current !== generation.current) return;
+      received.current = true;
+      const useOrder = version === orderVersion.current;
+      setDirectory(old => ({ groups, order: useOrder && order ? order : old.order }));
+      setReady(true);
+      if (!order) setFailed(true);
+    }, error => {
+      if (current !== generation.current) return;
+      if (error instanceof ApiError && [401, 403].includes(error.status)) {
+        received.current = true;
+        setDirectory(empty);
+        setPreferences(new Map());
+        previews.clear();
+      }
+      setFailed(true);
     }).finally(() => {
       if (inFlight.current === request) inFlight.current = null;
       if (current === generation.current) setLoading(false);
     });
     inFlight.current = request;
     return request;
-  }, [offline, userId, withBudgetSession, refreshInvitations]);
+  }, [offline, userId, withBudgetSession, refreshInvitations, previews]);
 
   useEffect(() => () => {
     inboxFlight.current = null;
@@ -104,8 +155,11 @@ function DirectoryProvider({ children, userId }: PropsWithChildren<{ userId?: st
   }, []);
 
   const waitForRefresh = useCallback(() => inFlight.current ?? Promise.resolve(), []);
-  const setOrder = (order: GroupOrder) => setDirectory((current) => ({ ...current, order }));
-  return <Context.Provider value={{ ...directory, ...inbox, requests, inboxCount, inboxReady, inboxFailed, invalidateInbox, loading, failed, refresh, setOrder, waitForRefresh, refreshInvitations, removeInvitation }}>{children}</Context.Provider>;
+  const setOrder = (order: GroupOrder) => {
+    ++orderVersion.current;
+    setDirectory(current => ({ ...current, order }));
+  };
+  return <Context.Provider value={{ ...directory, ready, preferences, rememberPreference, previews, ...inbox, requests, inboxCount, inboxReady, inboxFailed, invalidateInbox, loading, failed, refresh, setOrder, waitForRefresh, refreshInvitations, removeInvitation }}>{children}</Context.Provider>;
 }
 
 export function useGroupDirectory() {

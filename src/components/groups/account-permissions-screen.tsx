@@ -1,3 +1,4 @@
+import { usePendingSave } from '@/hooks/use-pending-save';
 import { showAlert } from '@/components/show-alert';
 import { useOffline } from '@/hooks/use-offline';
 import { useSQLiteContext } from 'expo-sqlite';
@@ -53,9 +54,9 @@ export function AccountPermissionsScreen({ groupId, accountId, accountName, incl
   const canOpen = writable && !personalAccount?.archivedAt && accountId !== undefined;
   const commands = useRef(new Map<string, string>());
   const [error, setError] = useState(false);
-  const [busy, setBusy] = useState(false);
+  const operation = usePendingSave(`permissions:${userId}:${groupId}`);
+  const busy = operation.busy;
   const [restoring, setRestoring] = useState(false);
-  const pending = useRef(false);
 
   useEffect(() => {
     if (!userId || groupId === undefined || accountId === undefined) return;
@@ -80,10 +81,10 @@ export function AccountPermissionsScreen({ groupId, accountId, accountName, incl
   }
 
   async function save() {
-    if (pending.current || !ready || (groupId !== undefined && !userId)) return;
-    pending.current = true;
+    if (busy || !ready || (groupId !== undefined && !userId)) return;
+    const task = operation.begin();
+    if (!task) return;
     onBusyChange(true);
-    setBusy(true);
     setError(false);
     try {
       const choice = granted ? { revealHistory: draftHistory, showBalance: draftBalance } : undefined;
@@ -121,7 +122,7 @@ export function AccountPermissionsScreen({ groupId, accountId, accountName, incl
         refresh();
       }
       onSavedOptions?.(choice, actualShare.current);
-      onClose();
+      if (task.visible()) onClose();
     } catch {
       if (actualShare.current !== share) {
         onSavedOptions?.(undefined, actualShare.current);
@@ -129,32 +130,29 @@ export function AccountPermissionsScreen({ groupId, accountId, accountName, incl
       }
       setError(true);
     } finally {
-      pending.current = false;
-      setBusy(false);
+      task.finish();
       onBusyChange(false);
     }
   }
 
   async function restore() {
-    if (!personalAccount?.archivedAt || !onRestored || pending.current) return;
-    pending.current = true;
-    setBusy(true);
+    if (!personalAccount?.archivedAt || !onRestored || busy) return;
+    const task = operation.begin();
+    if (!task) return;
     setRestoring(true);
     onBusyChange(true);
     try {
       await restoreAccount(db, personalAccount.syncId);
       onRestored({ ...personalAccount, archivedAt: null });
     } catch {
-      showAlert(translations.common.error, translations.accounts.accountActionError);
+      if (task.visible()) showAlert(translations.common.error, translations.accounts.accountActionError);
       return;
     } finally {
-      pending.current = false;
-      setBusy(false);
+      task.finish();
       setRestoring(false);
       onBusyChange(false);
     }
-    playCompletionFeedback();
-    onClose();
+    if (task.visible()) { playCompletionFeedback(); onClose(); }
   }
 
   function confirmSave() {
@@ -185,7 +183,7 @@ export function AccountPermissionsScreen({ groupId, accountId, accountName, incl
   return (
     <ScreenBackground>
       <SafeAreaView edges={['left', 'right', 'bottom']} style={formStyles.screen}>
-        <FormHeader title={labels.accountPermissions(accountName)} onBack={onClose} disabled={busy} />
+        <FormHeader title={labels.accountPermissions(accountName)} onBack={() => { operation.detach(); onBusyChange(false); onClose(); }} disabled={false} />
         <ScrollView contentContainerStyle={formStyles.content}>
           {personalAccount && <>
             <View style={[formStyles.input, { backgroundColor: colors.surface, borderColor: colors.border,

@@ -1,6 +1,6 @@
 import { useOffline } from '@/hooks/use-offline';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
-import { useCallback, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import ReorderableList, { useReorderableDrag } from 'react-native-reorderable-list';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -26,7 +26,7 @@ function ReorderableGroupCard({ group, saving }: { group: GroupRow; saving: bool
 
 export default function GroupsScreen() {
   const offline = useOffline();
-  const { groups, order, setOrder, loading, failed, refresh } = useGroupDirectory();
+  const { groups, ready, order, setOrder, loading, failed, refresh } = useGroupDirectory();
   const { user, needsSignIn, withBudgetSession } = useBudgetAuth();
   const { translations } = useLanguage();
   const labels = translations.groups;
@@ -42,6 +42,10 @@ export default function GroupsScreen() {
   }
   useFocusEffect(useCallback(() => { void refresh(); }, [refresh]));
 
+  const openGroup = useCallback((id: string, name: string) => {
+    router.push({ pathname: '/groups/[id]', params: { id, name } });
+  }, [router]);
+
   const [orderError, setOrderError] = useState(false);
   const draft = useReorderDraft<GroupRow>({
     save: async (rows) => {
@@ -53,10 +57,17 @@ export default function GroupsScreen() {
     onSaved: () => setOrderError(false),
     onError: () => setOrderError(true),
   });
-  const rank = new Map(order[tab].map((id, index) => [id, index]));
-  const visible = groups.filter((group) => (group.mode === 'ARCHIVED') === (tab === 'archived'))
-    .sort((left, right) => (rank.get(left.id) ?? Infinity) - (rank.get(right.id) ?? Infinity))
-    .map((group) => ({ ...group, syncId: String(group.id) }));
+  const visible = useMemo(() => {
+    const rank = new Map(order[tab].map((id, index) => [id, index]));
+    return groups.filter((group) => (group.mode === 'ARCHIVED') === (tab === 'archived'))
+      .sort((left, right) => (rank.get(left.id) ?? Infinity) - (rank.get(right.id) ?? Infinity))
+      .map((group) => ({ ...group, syncId: String(group.id) }));
+  }, [groups, order, tab]);
+  const cards = useMemo(() => visible.map(group => (
+    <GroupCard key={group.id} name={group.name} iconKey={group.iconKey} iconColor={group.iconColor}
+      members={group.members.map(member => member.username)}
+      onPress={() => openGroup(String(group.id), group.name)} />
+  )), [visible, openGroup]);
 
   return (
     <ScreenBackground>
@@ -85,13 +96,10 @@ export default function GroupsScreen() {
           <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}
             contentInsetAdjustmentBehavior="never" keyboardShouldPersistTaps="handled"
             refreshControl={<RefreshControl refreshing={false} onRefresh={() => { void refresh(); }} />}>
-            {visible.length === 0 && !loading && !failed && <Text style={[styles.empty, { color: colors.textSecondary }]}>
+            {ready && visible.length === 0 && !loading && !failed && <Text style={[styles.empty, { color: colors.textSecondary }]}>
                 {tab === 'archived' ? labels.noArchived : labels.empty}
               </Text>}
-            {visible.map((group) => (
-              <GroupCard key={group.id} name={group.name} iconKey={group.iconKey} iconColor={group.iconColor} members={group.members.map((member) => member.username)}
-                onPress={() => router.push({ pathname: '/groups/[id]', params: { id: String(group.id), name: group.name } })} />
-            ))}
+            {cards}
           </ScrollView>
         )}
         {(visible.length > 1 || draft.draftRows) && (

@@ -1,10 +1,10 @@
-import { Stack } from 'expo-router';
 import { GroupInvitationsButton } from '@/components/groups/group-invitations-button';
 import { MenuButton } from '@/components/menu-button';
 import { useLanguage } from '@/hooks/use-language';
 import { useThemeColors } from '@/hooks/use-theme-colors';
+import { Stack } from 'expo-router';
 
-export const unstable_settings = { initialRouteName: 'index' };
+export const unstable_settings = { anchor: 'index' };
 
 export default function GroupsLayout() {
   const { translations } = useLanguage();
@@ -32,19 +32,9 @@ export default function GroupsLayout() {
       <Stack.Screen name="assign-owner" options={{ headerShown: false, gestureEnabled: false }} />
       <Stack.Screen name="invite" options={{ headerShown: false }} />
       <Stack.Screen name="new" options={{ headerShown: false }} />
-      <Stack.Screen name="[id]" options={({ route }) => {
-        const name = (route.params as { name?: string } | undefined)?.name;
-        const title = name ?? translations.groups.title;
-        if ((route.params as { fromInvite?: string } | undefined)?.fromInvite !== '1') return { title };
-        return {
-          title,
-          headerBackVisible: false,
-          headerLeft: () => <MenuButton />,
-          unstable_headerLeftItems: () => [
-            { type: 'custom' as const, element: <MenuButton />, hidesSharedBackground: true },
-          ],
-        };
-      }} />
+      <Stack.Screen name="[id]" options={({ route }) => ({
+        title: (route.params as { name?: string } | undefined)?.name ?? translations.groups.title,
+      })} />
     </Stack>
   );
 }

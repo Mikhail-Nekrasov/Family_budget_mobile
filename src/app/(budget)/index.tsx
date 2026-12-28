@@ -88,7 +88,7 @@ export default function HomeScreen() {
   const [loaded, setLoaded] = useState<{ key: string; status: 'ready' | 'error' }>();
   const status = loaded?.key === queryKey ? loaded.status : 'loading';
   const { user } = useBudgetAuth();
-  const { refreshInvitations } = useGroupDirectory();
+  const { refreshInvitations, inboxCount } = useGroupDirectory();
   useFocusEffect(useCallback(() => { void refreshInvitations(); }, [refreshInvitations]));
   const focused = useIsFocused();
   const [firstAccountVisible, setFirstAccountVisible] = useState(false);
@@ -261,7 +261,7 @@ export default function HomeScreen() {
               setCategoryIds([]);
             }}
           />
-          <GroupInvitationsButton />
+          <View style={{ width: 48 }}>{inboxCount > 0 && <GroupInvitationsButton />}</View>
         </View>
 
         <FlatList

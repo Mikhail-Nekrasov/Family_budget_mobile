@@ -1,12 +1,13 @@
+import { usePendingSave } from '@/hooks/use-pending-save';
 import { useOffline } from '@/hooks/use-offline';
 import { publishBudgetMutation } from '@/database/budget-mutation';
 import type { SummarySelection } from '@/services/summary-selection';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useSQLiteContext } from 'expo-sqlite';
 import { useBudgetDownloadRevision } from '@/hooks/use-budget-download-revision';
 import { previewGroupSummarySelection, readGroupCache, writeGroupSummaryPreference } from '@/services/group-snapshot-cache';
-import { Alert, Pressable, ScrollView, Text, View } from 'react-native';
+import { Pressable, ScrollView, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import type { GroupSource } from '@/api/api-group-summary';
@@ -40,11 +41,12 @@ export function GroupSummarySources({ onClose, selection, onApply }: {
   const [groups, setGroups] = useState<GroupSource[]>([]);
   const [personal, setPersonal] = useState(true);
   const [error, setError] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const pending = useRef(false);
+  const [edited, setEdited] = useState(false);
+  const operation = usePendingSave(`sources:${userId}`);
+  const busy = operation.busy;
 
   useEffect(() => {
-    if (!userId) return;
+    if (!userId || edited) return;
     let active = true;
     async function load(id: string) {
       try {
@@ -69,29 +71,29 @@ export function GroupSummarySources({ onClose, selection, onApply }: {
     }
     void load(userId);
     return () => { active = false; };
-  }, [userId, database, revision, selection]);
+  }, [userId, database, revision, selection, edited]);
 
   function toggle(item?: GroupSource) {
-    if (offline || !baseline || pending.current) return;
+    if (offline || !baseline || busy) return;
+    setEdited(true);
     if (!item) setPersonal((value) => !value);
     else setGroups((current) => current.map((source) => source.group.id === item.group.id
       ? { ...source, selectedInSummary: !source.selectedInSummary } : source));
   }
 
   async function save() {
-    if (!userId || !baseline || pending.current || offline) return;
+    if (!userId || !baseline || busy || offline) return;
     if (onApply) {
       onApply({ includesPersonal: personal, groupIds: groups.filter((item) => item.selectedInSummary).map(({ group }) => group.id) });
       onClose();
       return;
     }
-    pending.current = true;
-    setBusy(true);
+    const task = operation.begin();
+    if (!task) return;
     setError(false);
     const changed = groups.filter((item) => item.selectedInSummary !==
       baseline.find(({ group }) => group.id === item.group.id)?.selectedInSummary);
     let finishPreview: (() => void) | undefined;
-    let closed = false;
     try {
       if (changed.length) {
         finishPreview = previewGroupSummarySelection(database, new Map(
@@ -102,8 +104,6 @@ export function GroupSummarySources({ onClose, selection, onApply }: {
         await AsyncStorage.setItem(personalSummaryKey(userId), personal ? 'on' : 'off');
         publishBudgetMutation(database);
       }
-      onClose();
-      closed = true;
       if (changed.length) {
         await withBudgetSession(userId, async (headers) => {
           for (const { group, selectedInSummary } of changed) {
@@ -112,13 +112,12 @@ export function GroupSummarySources({ onClose, selection, onApply }: {
           }
         });
       }
+      if (task.visible()) onClose();
     } catch {
-      if (closed) Alert.alert(labels.summarySources, labels.summaryUnavailable);
-      else setError(true);
+      if (task.visible()) setError(true);
     } finally {
       finishPreview?.();
-      pending.current = false;
-      if (!closed) setBusy(false);
+      task.finish();
     }
   }
 
@@ -147,7 +146,7 @@ export function GroupSummarySources({ onClose, selection, onApply }: {
   return (
     <ScreenBackground>
       <SafeAreaView edges={['left', 'right', 'bottom']} style={{ flex: 1 }}>
-        <FormHeader title={labels.summarySources} onBack={onClose} disabled={busy} />
+        <FormHeader title={labels.summarySources} onBack={onClose} disabled={false} />
         <ScrollView contentContainerStyle={{ padding: 20, gap: 4 }} showsVerticalScrollIndicator={false}>
           {row(labels.personalAccounts, personal)}
           {groups.map((item) => row(item.group.name, item.selectedInSummary, item))}

@@ -1,7 +1,9 @@
+import { useGroupDirectory } from '@/components/groups/group-directory';
+import { usePendingSave } from '@/hooks/use-pending-save';
 import { showAlert } from '@/components/show-alert';
 import { useOffline } from '@/hooks/use-offline';
-import { useLocalSearchParams, usePreventRemove, useRouter } from 'expo-router';
-import { useEffect, useRef, useState } from 'react';
+import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useEffect, useState } from 'react';
 import { Pressable, ScrollView, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
@@ -34,22 +36,16 @@ export function AssignOwnerForm({ fromAccount }: { fromAccount: boolean }) {
   const colors = useThemeColors();
   const labels = translations.groups;
   const database = useSQLiteContext();
+  const { refresh: refreshDirectory } = useGroupDirectory();
   const [canDelete, setCanDelete] = useState<boolean>();
   const [loaded, setLoaded] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const [finishing, setFinishing] = useState(false);
   const [members, setMembers] = useState<OwnershipCandidate[]>([]);
   const [selected, setSelected] = useState<number>();
-  const [busy, setBusy] = useState(false);
+  const operation = usePendingSave(`group:${userId}:${groupId}`);
+  const busy = operation.busy;
   const [failed, setFailed] = useState(false);
-  const [left, setLeft] = useState(false);
-  const pending = useRef(false);
-
-  usePreventRemove(busy, () => {});
-
-  useEffect(() => {
-    if (left && !busy) router.dismissTo(fromAccount ? '/settings/account' : '/groups');
-  }, [busy, fromAccount, left, router]);
 
   useEffect(() => {
     if (!userId || offline || loaded) return;
@@ -69,9 +65,9 @@ export function AssignOwnerForm({ fromAccount }: { fromAccount: boolean }) {
   }, [groupId, userId, withBudgetSession, fromAccount, attempt, offline, loaded]);
 
   async function finishGroup(remove: boolean) {
-    if (!userId || offline || pending.current || !fromAccount || canDelete !== remove) return;
-    pending.current = true;
-    setBusy(true);
+    if (!userId || offline || busy || !fromAccount || canDelete !== remove) return;
+    const task = operation.begin();
+    if (!task) return;
     setFinishing(true);
     const id = Number(groupId);
     try {
@@ -90,16 +86,16 @@ export function AssignOwnerForm({ fromAccount }: { fromAccount: boolean }) {
       } catch (error) {
         console.warn('Failed to update group cache after group exit', error);
       }
-      setLeft(true);
+      if (!task.visible() || fromAccount) void refreshDirectory();
+      if (task.visible()) router.dismissTo(fromAccount ? '/settings/account' : '/groups');
     } catch (error) {
       const history = remove && error instanceof ApiError && error.status === 409;
       if (history) setCanDelete(false);
-      showAlert(remove ? labels.delete : labels.archive,
+      if (task.visible()) showAlert(remove ? labels.delete : labels.archive,
         history ? labels.deleteHistory : remove ? labels.deleteError : labels.archiveError);
     } finally {
-      pending.current = false;
+      task.finish();
       setFinishing(false);
-      setBusy(false);
     }
   }
 
@@ -112,25 +108,25 @@ export function AssignOwnerForm({ fromAccount }: { fromAccount: boolean }) {
   }
 
   async function save() {
-    if (!userId || selected === undefined || pending.current) return;
-    pending.current = true;
-    setBusy(true);
+    if (!userId || selected === undefined || busy) return;
+    const task = operation.begin();
+    if (!task) return;
     setFailed(false);
     try {
       await withBudgetSession(userId, (headers) => assignOwnerAndLeave(Number(groupId), selected, headers));
-      setLeft(true);
+      if (!task.visible() || fromAccount) void refreshDirectory();
+      if (task.visible()) router.dismissTo(fromAccount ? '/settings/account' : '/groups');
     } catch {
       setFailed(true);
     } finally {
-      pending.current = false;
-      setBusy(false);
+      task.finish();
     }
   }
 
   return (
     <ScreenBackground>
       <SafeAreaView edges={['left', 'right', 'bottom']} style={formStyles.screen}>
-        <FormHeader title={`${labels.leave} ${name}`} onBack={() => router.back()} disabled={busy} />
+        <FormHeader title={`${labels.leave} ${name}`} onBack={() => { operation.detach(); router.back(); }} disabled={false} />
         <ScrollView contentContainerStyle={formStyles.content}>
           {loaded && <Text style={{ color: colors.textPrimary }}>
             {members.length === 0 ? labels.noSuccessor : members.some(member => member.eligible)

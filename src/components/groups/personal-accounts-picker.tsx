@@ -6,7 +6,7 @@ import { formatMoney } from '@/utils/format-money';
 import { FormScreen } from '@/components/form-screen';
 import { AccountPermissionsScreen } from '@/components/groups/account-permissions-screen';
 import { useSQLiteContext } from 'expo-sqlite';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Pressable, ScrollView, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
@@ -48,7 +48,6 @@ export function PersonalAccountsPicker({ groupId, writable, initial, onSaveDraft
   const [sharedOnly, setSharedOnly] = useState(false);
   const [bulkVisible, setBulkVisible] = useState(false);
   const [error, setError] = useState<string>();
-  const permissionBusy = useRef(false);
   const [permissionsAccount, setPermissionsAccount] = useState<Account>();
 
   const getShares = useCallback(async () => groupId === undefined ? [] : userId
@@ -147,17 +146,16 @@ export function PersonalAccountsPicker({ groupId, writable, initial, onSaveDraft
             onPress={() => setBulkVisible(true)} />
           <AppButton title={translations.common.back} nativeGlass rightIcon="cancel" onPress={onClose} />
         </View>
-        <FormScreen visible={bulkVisible} onBack={() => { if (!permissionBusy.current) setBulkVisible(false); }}>
+        <FormScreen visible={bulkVisible} onBack={() => { onBusyChange(false); setBulkVisible(false); }}>
           {bulkVisible && <BulkAccountPermissions groupId={groupId} writable={writable} accounts={accounts}
             shares={shares} initial={initial} onSaveDraft={onSaveDraft} onShares={setShares}
             onBusyChange={(value) => {
-              permissionBusy.current = value;
               onBusyChange(value);
             }}
             onClose={() => setBulkVisible(false)} />}
         </FormScreen>
         <FormScreen visible={permissionsAccount !== undefined}
-          onBack={() => { if (!permissionBusy.current) setPermissionsAccount(undefined); }}>
+          onBack={() => { onBusyChange(false); setPermissionsAccount(undefined); }}>
           {permissionsAccount && <AccountPermissionsScreen groupId={groupId}
             accountId={permissionsAccount.serverId ?? undefined} accountName={permissionsAccount.name}
             personalAccount={permissionsAccount}
@@ -181,7 +179,6 @@ export function PersonalAccountsPicker({ groupId, writable, initial, onSaveDraft
               }
             }}
             onBusyChange={(value) => {
-              permissionBusy.current = value;
               onBusyChange(value);
             }}
             onClose={() => setPermissionsAccount(undefined)} />}

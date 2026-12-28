@@ -35,7 +35,7 @@ export function AvatarStack({ names, icons, iconColors }: { names: string[]; ico
   );
 }
 
-function GroupBadge({ iconKey, iconColor, avatar }: { iconKey?: string; iconColor?: string | null; avatar?: string }) {
+export function GroupBadge({ iconKey, iconColor, avatar }: { iconKey?: string; iconColor?: string | null; avatar?: string }) {
   const colors = useThemeColors();
   return (
     <View style={[styles.icon, { borderColor: colors.border, backgroundColor: iconColor ?? undefined }]}>
@@ -54,7 +54,9 @@ export function GroupInviteCard({ invitation, title, expiresLabel, children }: {
   children?: React.ReactNode;
 }) {
   const colors = useThemeColors();
-  const date = new Date(invitation.expires).toLocaleDateString('en-GB', {
+  const expires = new Date(invitation.expires);
+  const time = expires.toTimeString().slice(0, 5);
+  const date = expires.toLocaleDateString('en-GB', {
     day: '2-digit', month: '2-digit', year: 'numeric',
   });
   return (
@@ -65,7 +67,7 @@ export function GroupInviteCard({ invitation, title, expiresLabel, children }: {
       <View style={{ flex: 1, gap: 4 }}>
         <Text style={{ color: colors.textPrimary, fontSize: 16, fontWeight: '600' }}>{title}</Text>
         {!!invitation.username && <Text style={{ color: colors.textPrimary }}>{invitation.username}</Text>}
-        <Text style={{ color: colors.textSecondary }}>{expiresLabel} {date}</Text>
+        <Text style={{ color: colors.textSecondary }}>{expiresLabel} {date} {time}</Text>
       </View>
       {children}
     </View>

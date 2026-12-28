@@ -1,6 +1,7 @@
+import { usePendingSave } from '@/hooks/use-pending-save';
 import { showAlert, wholeWords } from '@/components/show-alert';
 import { refreshAccount, useAccountProfile } from '@/api/account-profile';
-import { useFocusEffect, useRouter } from 'expo-router';
+import { useFocusEffect, useNavigation, usePreventRemove, useRouter } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
 import { Image, Keyboard, Platform, Pressable, ScrollView, Switch, Text, TextInput, useWindowDimensions, View } from 'react-native';
 import { getPandaFrame, SPLASH_FRAME } from '@/components/login-pandas';
@@ -61,7 +62,16 @@ export default function SecurityScreen() {
   const [id, setId] = useState('');
   const [code, setCode] = useState('');
   const [proof, setProof] = useState('');
-  const [busy, setBusy] = useState(false);
+  const operation = usePendingSave(`security:${user?.userId}`);
+  const busy = operation.busy;
+  const [deleting, setDeleting] = useState(false);
+  const navigation = useNavigation();
+  useEffect(() => {
+    if (!deleting) return;
+    const drawer = navigation.getParent();
+    drawer?.setOptions({ swipeEnabled: false });
+    return () => { drawer?.setOptions({ swipeEnabled: true }); };
+  }, [deleting, navigation]);
   const [error, setError] = useState('');
   const [saved, setSaved] = useState(false);
   useEffect(() => {
@@ -110,15 +120,18 @@ export default function SecurityScreen() {
     const split = title === s.warning && end > 0 && end < title.length;
     showAlert(split ? title.slice(0, end) : title, split ? title.slice(end).trim() : undefined, [{ text: a.cancel, style: 'cancel' }, { text: common.confirmAction, onPress: action }]);
   }
-  async function run(work: () => Promise<void>, sendingCode = false) {
-    if (busy) return;
-    Keyboard.dismiss(); setBusy(true); setError(''); setSaved(false);
-    try { await work(); }
+  async function run(work: (visible: () => boolean) => Promise<void>, sendingCode = false, removal = false) {
+    const task = operation.begin();
+    if (!task) return;
+    setDeleting(removal);
+    Keyboard.dismiss(); setError(''); setSaved(false);
+    try { await work(task.visible); }
     catch (e) {
+      if (!task.visible()) return;
       if (e instanceof ApiError && e.message === 'GROUPS') {
         home();
         await refresh();
-        setPage('owners');
+        if (task.visible()) setPage('owners');
         return;
       }
       if (e instanceof ApiError && purpose === 'password' &&
@@ -139,7 +152,7 @@ export default function SecurityScreen() {
         EMAIL_REQUIRED: s.needEmail, 'Enter a valid email address': a.invalidEmail,
       };
       setError(e instanceof ApiError ? e.status === 429 ? s.wait : errors[e.message] ?? (e.status >= 500 ? a.serverUnavailable : a.failed) : a.serverUnavailable);
-    } finally { setBusy(false); }
+    } finally { setDeleting(false); task.finish(); }
   }
   function post(path: string, data: object) {
     if (!userId) throw new Error();
@@ -148,7 +161,7 @@ export default function SecurityScreen() {
   }
   function manageApple(action: 'link' | 'unlink' | 'delete' | 'password') {
     if (!userId) return;
-    void run(async () => {
+    void run(async visible => {
       const completed = await withBudgetSession(userId, async headers => {
         const credentials = await appleCredential(headers);
         if (!credentials) return false;
@@ -161,9 +174,9 @@ export default function SecurityScreen() {
       });
       if (!completed) return;
       if (action === 'delete') { eraseLocal(); return; }
-      home();
+      if (visible()) home();
       await refresh();
-    });
+    }, false, action === 'delete');
   }
   function challenge(value: unknown) {
     if (typeof value !== 'string') throw new Error();
@@ -174,14 +187,14 @@ export default function SecurityScreen() {
     confirm(s.warning, () => void run(async () => {
       await post('delete-legacy', { password, archive: archiveApproved });
       eraseLocal();
-    }));
+    }, false, true));
   }
   function send() {
     if (purpose === 'email' && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
       setError(a.invalidEmail);
       return;
     }
-    void run(async () => {
+    void run(async visible => {
       if (appleEmail) {
         if (!userId) return;
         const target = email.trim();
@@ -192,29 +205,31 @@ export default function SecurityScreen() {
             method: 'POST', headers, body: JSON.stringify({ ...credentials, email: target }),
           });
         });
-        if (result === null) return;
+        if (result === null || !visible()) return;
         challenge(result);
         setEmail(target);
         setPurpose('newEmail');
         return;
       }
-      challenge(await post('code', {
+      const result = await post('code', {
         purpose, password, email: email.trim(), id: id || undefined,
         newPassword: purpose === 'password' ? next : undefined,
-      }));
+      });
+      if (visible()) challenge(result);
     }, true);
   }
   function verify() {
-    void run(async () => {
+    void run(async visible => {
       const token = proof || await post('verify', { purpose, id, code });
       if (typeof token !== 'string') throw new Error();
+      if (purpose === 'email' && !visible()) return;
       if (purpose === 'email') { setPurpose('newEmail'); challenge(token); return; }
-      setProof(token);
+      if (visible()) setProof(token);
       await post('finish', { purpose, id, token, password: next, confirmation, archive: purpose === 'delete' && archiveApproved });
       if (purpose === 'delete') { eraseLocal(); return; }
-      home(); setSaved(true);
+      if (visible()) { home(); setSaved(true); }
       await refresh();
-    });
+    }, false, purpose === 'delete');
   }
   function revokeOthers() {
     confirm(s.others + '?', () => void run(async () => {
@@ -242,12 +257,18 @@ export default function SecurityScreen() {
     : page === 'leaveAll' ? s.leaveAll : page === 'deleteIntro' ? s.remove
     : page === 'code' ? a.verifyEmail : labels[purpose];
   const disabled = busy || offline;
-  const back = page === 'main' ? () => router.back() : page === 'leaveAll' ? () => setPage('owners')
+  const previous = page === 'main' ? () => router.back() : page === 'leaveAll' ? () => setPage('owners')
     : page === 'owners' ? () => setPage('deleteIntro') : home;
+  function back() {
+    if (deleting) return;
+    operation.detach();
+    previous();
+  }
+  usePreventRemove(deleting || page !== 'main', back);
   const length = Array.from(next).length;
   const invalid = purpose === 'password' && (length < 8 || length > 128 || next !== confirmation || next === password);
   return <ScreenBackground>
-    <FormHeader title={title} disabled={busy} onBack={back}
+    <FormHeader title={title} disabled={deleting} onBack={back}
       right={page === 'main' ? (
         <Pressable accessibilityRole="button" accessibilityLabel={s.remove} disabled={disabled || !profile}
           onPress={() => { setError(''); setPage('deleteIntro'); }}
@@ -276,7 +297,7 @@ export default function SecurityScreen() {
             onPress={() => profile.apple ? confirm(a.unlinkQuestion, () => manageApple('unlink')) : setPage('appleLink')} />}
           {profile?.apple && blocked && <Text style={{ color }}>{a.unlinkHint}</Text>}
           <AppButton nativeGlass rightIcon="devices" title={s.devices} disabled={disabled || !profile} onPress={() => setPage('devices')} />
-          {privacy && <AppButton nativeGlass rightIcon="appLock" title={s.lock} onPress={() => setPage('lock')} />}
+          {privacy && <AppButton nativeGlass rightIcon="appLock" disabled={busy} title={s.lock} onPress={() => setPage('lock')} />}
           <AppButton nativeGlass rightIcon="logout" title={a.signOut} onPress={signOut} disabled={busy} />
           {!profile && !!error && <AppButton nativeGlass title={a.retry} onPress={() => void refresh()} />}
         </>}

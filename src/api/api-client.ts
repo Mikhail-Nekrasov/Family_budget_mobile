@@ -52,9 +52,12 @@ export async function apiRequest(
 
   const controller = new AbortController();
 
+  // Keep the existing timeout for reads, session setup, deletion and bulk sync.
+  const save = options.method && options.method !== 'GET' &&
+    !path.startsWith('/api/sync') && !path.startsWith('/api/auth/');
   const timeout = setTimeout(
     () => controller.abort(),
-    API_TIMEOUT_MS,
+    save ? 15_000 : API_TIMEOUT_MS,
   );
 
   try {

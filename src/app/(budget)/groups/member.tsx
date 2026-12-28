@@ -1,3 +1,4 @@
+import { usePendingSave } from '@/hooks/use-pending-save';
 import { showAlert } from '@/components/show-alert';
 import { useOffline } from '@/hooks/use-offline';
 import { displayedAccount, SharedAccountDetails } from '@/components/accounts/shared-account-details';
@@ -33,7 +34,7 @@ export default function GroupMemberScreen() {
   const router = useRouter();
   const { user, needsSignIn, withBudgetSession } = useBudgetAuth();
   const userId = needsSignIn ? undefined : user?.userId;
-  const { waitForRefresh } = useGroupDirectory();
+  const { waitForRefresh, refresh: refreshDirectory } = useGroupDirectory();
   const { locale, translations } = useLanguage();
   const labels = translations.groups;
   const colors = useThemeColors();
@@ -44,7 +45,8 @@ export default function GroupMemberScreen() {
   const data = details?.group.id === groupId && details.member.userId === memberId
     && String(details.actor.userId) === userId ? details : undefined;
   const [error, setError] = useState(false);
-  const [saving, setSaving] = useState(false);
+  const operation = usePendingSave(`member:${userId}:${groupId}:${memberId}`);
+  const saving = operation.busy;
   const [selected, setSelected] = useState<{ share: SharedAccount; rights?: OperationPermissions }>();
   const [opening, setOpening] = useState(false);
   const rightsCache = useRef<Record<number, OperationPermissions>>({});
@@ -74,7 +76,6 @@ export default function GroupMemberScreen() {
       setOpening(false);
     }
   }
-  const pending = useRef(false);
 
   useFocusEffect(useCallback(() => {
     if (!userId || !Number.isSafeInteger(groupId) || !Number.isSafeInteger(memberId)) {
@@ -136,17 +137,17 @@ export default function GroupMemberScreen() {
   }, [db, groupId, memberId, offline, userId, waitForRefresh, withBudgetSession]));
 
   async function remove() {
-    if (!userId || pending.current) return;
-    pending.current = true;
-    setSaving(true);
+    if (!userId || saving) return;
+    const task = operation.begin();
+    if (!task) return;
     try {
       await withBudgetSession(userId, (headers) => removeGroupMember(groupId, memberId, headers));
-      router.back();
+      void refreshDirectory();
+      if (task.visible()) router.back();
     } catch {
-      showAlert(labels.member, labels.removeMemberError, [{ text: translations.common.ok }]);
+      if (task.visible()) showAlert(labels.member, labels.removeMemberError, [{ text: translations.common.ok }]);
     } finally {
-      pending.current = false;
-      setSaving(false);
+      task.finish();
     }
   }
 
@@ -166,7 +167,7 @@ export default function GroupMemberScreen() {
       <SafeAreaView edges={['left', 'right', 'bottom']} style={styles.screen}>
         <FormHeader title={data?.member.username ?? params.name ?? labels.member}
           right={(data || params.name) && <Initials name={data?.member.username ?? params.name ?? ''} />}
-          onBack={() => router.back()} disabled={saving} />
+          onBack={() => { operation.detach(); router.back(); }} disabled={false} />
         <ScrollView style={styles.screen} contentContainerStyle={styles.content}>
           {error && <Text accessibilityRole="alert" style={{ color: colors.danger }}>{labels.memberLoadError}</Text>}
           {data && <>

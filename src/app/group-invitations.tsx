@@ -1,13 +1,14 @@
+import { usePendingSave } from '@/hooks/use-pending-save';
 import { useOffline } from '@/hooks/use-offline';
 import { useBudgetSyncStatus } from '@/hooks/use-budget-download-revision';
 import { useFocusEffect, usePreventRemove, useRouter } from 'expo-router';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useState } from 'react';
 import { RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { answerGroupInvitation, decideInviteLink, type Group, type GroupInvitation } from '@/api/api-groups';
 import { FormHeader } from '@/components/form-header';
-import { GroupCard } from '@/components/groups/group-card';
+import { GroupBadge, GroupCard, Initials } from '@/components/groups/group-card';
 import { EMPTY_SHARE_SELECTION, PersonalAccountsPicker } from '@/components/groups/personal-accounts-picker';
 import { AppButton } from '@/components/app-button';
 import { useBudgetAuth } from '@/components/budget-auth';
@@ -26,29 +27,30 @@ export default function GroupInvitationScreen() {
   const colors = useThemeColors();
   const router = useRouter();
   const labels = translations.groups;
-  const [invitation, setInvitation] = useState<GroupInvitation>();
+  const [selectedInvitation, setInvitation] = useState<GroupInvitation>();
+  const invitation = selectedInvitation && invitations.find(item => item.id === selectedInvitation.id);
   const [selectedId, selectRequest] = useState<number>();
   const request = requests.find(row => row.link.id === selectedId);
   const [joined, setJoined] = useState<Pick<Group, 'id' | 'mode'>>();
   const [savingAccess, setSavingAccess] = useState(false);
   useFocusEffect(useCallback(() => { void refreshInvitations(); }, [refreshInvitations]));
-  const pending = useRef(false);
-  const closeAfterAnswer = useRef(false);
-  const [busy, setBusy] = useState(false);
+  const operation = usePendingSave(`inbox:${user?.userId}`);
+  const busy = operation.busy;
+  const [responding, setResponding] = useState<'accept' | 'decline'>();
   const [failed, setFailed] = useState(false);
 
   async function answer(decision: 'accept' | 'decline') {
-    if (!user || needsSignIn || offline || (!invitation && !request) || pending.current) return;
-    pending.current = true;
-    setBusy(true);
+    if (!user || needsSignIn || offline || (!invitation && !request) || busy) return;
+    const task = operation.begin();
+    if (!task) return;
+    setResponding(decision);
     setFailed(false);
     try {
       if (request) {
         await withBudgetSession(user.userId, headers =>
           decideInviteLink(request.groupId, request.link, decision === 'accept', headers));
         invalidateInbox(request.link.id);
-        selectRequest(undefined);
-        closeAfterAnswer.current = inboxCount === 1;
+        if (task.visible()) selectRequest(undefined);
         if (decision === 'accept') refreshBudget();
         void refreshInvitations();
         return;
@@ -56,53 +58,55 @@ export default function GroupInvitationScreen() {
       if (!invitation) return;
       const group = await withBudgetSession(user.userId, (headers) => answerGroupInvitation(invitation.id, decision, headers));
       removeInvitation(invitation.id);
-      setInvitation(undefined);
+      if (task.visible()) setInvitation(undefined);
       refreshBudget();
-      if (decision === 'accept') {
+      if (decision === 'accept' && task.visible()) {
         setJoined({ id: group?.id ?? invitation.groupId, mode: group?.mode ?? 'ACTIVE' });
-      } else {
-        closeAfterAnswer.current = inboxCount === 1;
       }
       void refresh();
     } catch {
       void refreshInvitations();
-      setFailed(true);
+      if (task.visible()) setFailed(true);
     } finally {
-      pending.current = false;
-      setBusy(false);
+      setResponding(undefined);
+      task.finish();
     }
   }
 
-  useEffect(() => {
-    if (!busy && closeAfterAnswer.current) {
-      closeAfterAnswer.current = false;
-      if (!inboxCount) router.back();
-    }
-  }, [busy, router, inboxCount]);
+  function returnToList() {
+    if (savingAccess) return;
+    operation.detach();
+    setResponding(undefined);
+    setJoined(undefined);
+    setInvitation(undefined);
+    selectRequest(undefined);
+    setFailed(false);
+  }
 
-  usePreventRemove(busy || savingAccess || Boolean((invitation || request) && !joined), () => {
-    if (!busy && !savingAccess) { setInvitation(undefined); selectRequest(undefined); }
-  });
+  usePreventRemove(savingAccess || Boolean(invitation || request || joined), returnToList);
 
   if (joined) {
     return <PersonalAccountsPicker groupId={joined.id} writable={joined.mode === 'ACTIVE'}
       initial={EMPTY_SHARE_SELECTION} onSaveDraft={() => {}}
-      onClose={() => { if (!savingAccess) { if (inboxCount) setJoined(undefined); else router.dismissTo('/groups'); } }} onBusyChange={setSavingAccess} />;
+      onClose={returnToList} onBusyChange={setSavingAccess} />;
   }
 
   return (
     <ScreenBackground>
-      <FormHeader title={request ? labels.inviteLinks.requests : invitation ? labels.invitation : labels.invitations} disabled={busy}
-        onBack={() => request ? selectRequest(undefined) : invitation ? setInvitation(undefined) : router.back()} />
+      <FormHeader title={request ? labels.inviteLinks.requests : invitation ? labels.invitation : labels.invitations} disabled={false}
+        onBack={request || invitation ? returnToList : () => router.back()} />
       <SafeAreaView edges={['left', 'right', 'bottom']} style={styles.screen}>
         {invitation || request ? (
           <View style={styles.body}>
             {request && <View style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+              <GroupBadge iconKey={request.link.iconKey} iconColor={request.link.iconColor} />
               <Text style={[styles.title, styles.details, { color: colors.textPrimary }]}>
                 {labels.inviteLinks.application(request.link.username ?? '', request.link.groupName)}
               </Text>
+              <Initials name={request.link.username ?? '?'} />
             </View>}
             {invitation && <View style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+              <GroupBadge iconKey={invitation.iconKey} iconColor={invitation.iconColor} />
               <View style={styles.details}>
                 <Text style={[styles.title, { color: colors.textPrimary }]}>{invitation.groupName}</Text>
                 {!!invitation.groupDescription && <Text style={{ color: colors.textSecondary }}>{invitation.groupDescription}</Text>}
@@ -114,9 +118,9 @@ export default function GroupInvitationScreen() {
             </View>}
             <View style={styles.actions}>
               {failed && <Text accessibilityRole="alert" style={{ color: colors.danger }}>{labels.answerError}</Text>}
-              <AppButton title={request ? labels.inviteLinks.approve : labels.accept} nativeGlass variant="primary" rightIcon="check" disabled={offline || busy}
+              <AppButton title={request ? labels.inviteLinks.approve : labels.accept} nativeGlass variant="primary" rightIcon="check" loading={responding === 'accept'} disabled={offline || busy}
                 onPress={() => { void answer('accept'); }} />
-              <AppButton title={labels.decline} nativeGlass disabled={offline || busy}
+              <AppButton title={labels.decline} rightIcon="decline" nativeGlass loading={responding === 'decline'} disabled={offline || busy}
                 onPress={() => { void answer('decline'); }} />
             </View>
           </View>
@@ -127,17 +131,18 @@ export default function GroupInvitationScreen() {
               style={[styles.title, { color: colors.textPrimary }]}>{labels.invitations}</Text>}
             {invitations.map((item) => (
               <GroupCard key={item.id} name={item.groupName} members={[item.invitedByUsername]}
+                iconKey={item.iconKey} iconColor={item.iconColor}
                 onPress={() => { setFailed(false); setInvitation(item); }} />
             ))}
             {requests.length > 0 && <Text accessibilityRole="header"
-              style={[styles.title, { color: colors.textPrimary }]}>{labels.inviteLinks.requests}</Text>}
+              style={[styles.title, { color: colors.textPrimary, marginTop: invitations.length ? 12 : 0 }]}>{labels.inviteLinks.requests}</Text>}
             {requests.map(({ link }) => (
               <GroupCard key={'request-' + link.id} name={labels.inviteLinks.application(link.username ?? '', link.groupName)}
                 members={[link.username ?? '']} iconKey={link.iconKey} iconColor={link.iconColor}
                 onPress={() => { setFailed(false); selectRequest(link.id); }} />
             ))}
             {!inboxCount && inboxReady && !loadFailed && <Text style={{ color: colors.textSecondary }}>{labels.noInvitations}</Text>}
-            {loadFailed && <Text accessibilityRole="alert" style={{ color: colors.danger }}>{labels.invitationLoadError}</Text>}
+            {(loadFailed || (offline && !inboxReady)) && <Text accessibilityRole="alert" style={{ color: colors.danger }}>{labels.invitationLoadError}</Text>}
           </ScrollView>
         )}
       </SafeAreaView>

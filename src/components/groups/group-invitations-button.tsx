@@ -13,18 +13,17 @@ export function GroupInvitationsButton() {
   const router = useRouter();
   const colors = useThemeColors();
   const { translations } = useLanguage();
-  const disabled = inboxCount === 0;
 
   return (
-    <Pressable accessibilityRole="button" disabled={disabled} accessibilityState={{ disabled }}
+    <Pressable accessibilityRole="button"
       accessibilityLabel={`${translations.groups.invitations} (${inboxCount})`}
       onPress={() => router.push('/group-invitations')}
-      style={({ pressed }) => [styles.button, { opacity: disabled ? 0.45 : pressed ? 0.75 : 1 }]}>
+      style={({ pressed }) => [styles.button, { opacity: pressed ? 0.75 : 1 }]}>
       {isGlassEffectAPIAvailable() && isLiquidGlassAvailable()
         ? <ThemedGlassView pointerEvents="none" glassEffectStyle="regular" style={styles.glass} />
         : <View pointerEvents="none" style={[styles.glass, { backgroundColor: colors.surface }]} />}
       <ActionIcon name="envelope" color={colors.textPrimary} size={22} />
-      {!disabled && <View style={styles.badge}>
+      {inboxCount > 0 && <View style={styles.badge}>
         <Text style={styles.badgeCount}>{inboxCount}</Text>
       </View>}
     </Pressable>

@@ -1,3 +1,4 @@
+import { usePendingSave } from '@/hooks/use-pending-save';
 import { showAlert } from '@/components/show-alert';
 import { useOffline } from '@/hooks/use-offline';
 import { OperationPermissionsTable } from '@/components/groups/operation-permissions-table';
@@ -54,8 +55,8 @@ export function BulkAccountPermissions({ groupId, writable, accounts, shares, in
   const [readyRights, setReadyRights] = useState(groupId === undefined);
   const changedRights = useRef(new Map<number, Set<'ownOperations' | 'otherOperations'>>());
   const commands = useRef(new Map<string, string>());
-  const pending = useRef(false);
-  const [busy, setBusy] = useState(false);
+  const operation = usePendingSave(`permissions:${userId}:${groupId}`);
+  const busy = operation.busy;
   const [error, setError] = useState(false);
   const [money, setMoney] = useState<{ currency: string; rates: ExchangeRateSnapshot | null }>({ currency: 'EUR', rates: null });
 
@@ -124,10 +125,10 @@ export function BulkAccountPermissions({ groupId, writable, accounts, shares, in
   }
 
   async function save() {
-    if (pending.current || !ready || !writable || !userId) return;
-    pending.current = true;
+    if (busy || !ready || !writable || !userId) return;
+    const task = operation.begin();
+    if (!task) return;
     onBusyChange(true);
-    setBusy(true);
     setError(false);
     try {
       if (groupId === undefined) {
@@ -190,12 +191,11 @@ export function BulkAccountPermissions({ groupId, writable, accounts, shares, in
         if (result.failed) { setError(true); return; }
       }
       if (storageKey) await AsyncStorage.setItem(storageKey, JSON.stringify(values));
-      onClose();
+      if (task.visible()) onClose();
     } catch {
       setError(true);
     } finally {
-      pending.current = false;
-      setBusy(false);
+      task.finish();
       onBusyChange(false);
     }
   }
@@ -238,7 +238,7 @@ export function BulkAccountPermissions({ groupId, writable, accounts, shares, in
   return (
     <ScreenBackground>
       <SafeAreaView edges={['left', 'right', 'bottom']} style={formStyles.screen}>
-        <FormHeader title={labels.allAccountPermissions} onBack={onClose} disabled={busy} />
+        <FormHeader title={labels.allAccountPermissions} onBack={() => { operation.detach(); onBusyChange(false); onClose(); }} disabled={false} />
         <ScrollView contentContainerStyle={formStyles.content}>
           <View style={[surface, { flexDirection: 'row', alignItems: 'center', gap: 8 }]}>
             <AvatarStack names={preview.map(({ name }) => name)} icons={preview.map(({ iconKey }) => iconKey)}
