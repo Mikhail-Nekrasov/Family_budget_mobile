@@ -38,8 +38,8 @@ const { createTransfer, updateTransfer, getTransferHistory } = await import('../
 const { resolveBudgetEntityConflict } = await import('../src/services/budget-entity-conflict.ts');
 const { listSyncConflicts } = await import('../src/services/pending-sync-conflicts.ts');
 
-async function createFixture(t, filename = ':memory:') {
-  const sqlite = new DatabaseSync(filename);
+async function createFixture(t, filename = ':memory:', empty = false) {
+  let sqlite = new DatabaseSync(filename);
   t.after(() => sqlite.close());
   t.after(() => { delete globalThis.testEntryFetch; });
   const database = {
@@ -63,6 +63,7 @@ async function createFixture(t, filename = ':memory:') {
   };
 
   await initializeDatabase(database);
+  if (empty) return { database, sqlite };
   const account = await createAccount(database, {
     name: 'Cash', description: null, currencyCode: 'EUR', iconKey: 'cash',
     iconColor: null, openingBalanceMinor: 10_000, isHidden: 0,
@@ -91,6 +92,7 @@ async function createFixture(t, filename = ':memory:') {
   };
   const calls = [];
   return {
+    reopen() { sqlite.close(); sqlite = new DatabaseSync(filename); },
     database, input, first, second, secondInput, remote, calls, account, category, sqlite,
     balance: () => sqlite.prepare('SELECT balance_minor AS balance FROM accounts WHERE sync_id = ?')
       .get(account.syncId).balance,
@@ -1104,4 +1106,273 @@ test('downloaded backup history is read-only and keeps the original instant and 
   const saved = await getAccountBySyncId(database, account.syncId);
   assert.equal(saved.openingBalanceMinor, 10000);
   assert.equal(saved.balanceMinor, 6250);
+});
+
+for (const [count, dropAt] of [[1, 1], [25, 11]]) {
+  test(`lost response at command ${dropAt} of ${count} survives reopening SQLite`, async t => {
+    const dir = mkdtempSync(join(tmpdir(), 'queue-'));
+    t.after(() => rmSync(dir, { recursive: true, force: true }));
+    const f = await createFixture(t, join(dir, 'profile.db'));
+    const ids = [];
+    for (let i = 0; i < count; i++) {
+      const row = await createEntry(f.database, {
+        ...f.input, amountMinor: 2500 / count, title: 'Item ' + i, type: 'EXPENSE', timedSync: true,
+      });
+      ids.push(row.syncId);
+    }
+    const calls = [];
+    const receipts = new Map();
+    globalThis.testEntryFetch = async (url, { method, body }) => {
+      calls.push({ url, method, body });
+      const id = JSON.parse(body).mutation.syncId;
+      assert.ok(ids.includes(id));
+      if (!receipts.has(url)) receipts.set(url, { syncId: id, id: 33 + ids.indexOf(id), version: 0 });
+      if (calls.length === dropAt) throw Error('lost response');
+      return Response.json(receipts.get(url));
+    };
+    const send = () => uploadBudgetChanges(f.database, {}, () => true);
+    if (count > 1) assert.equal(await send(), 'more');
+    await assert.rejects(send(), /lost response/);
+    f.reopen();
+    assert.equal(f.pending(), count - dropAt + 1);
+    if (count > 1) assert.equal(await send(), 'more');
+    assert.equal(await send(), 'complete');
+    assert.equal(await send(), 'complete');
+    assert.equal(calls.length, count + 1);
+    assert.deepEqual(calls[dropAt - 1], calls[dropAt]);
+    assert.deepEqual(new Set([...receipts.values()].map(row => row.syncId)), new Set(ids));
+    assert.equal(f.pending(), 0);
+    assert.equal(f.balance(), 4000);
+  });
+}
+
+for (const action of ['edit', 'delete']) {
+  test(action + ' while the initial create is awaiting acknowledgement', async t => {
+    const f = await createFixture(t);
+    const entry = await createEntry(f.database, { ...f.input, type: 'EXPENSE' });
+    const calls = [];
+    globalThis.testEntryFetch = async (url, { body, method }) => {
+      const payload = JSON.parse(body);
+      calls.push({ method, payload });
+      if (calls.length === 1) {
+        if (action === 'edit') await updateEntry(f.database, entry.syncId, { ...f.input, amountMinor: 1500 });
+        else await deleteEntry(f.database, entry.syncId);
+      }
+      if (url.endsWith('/delete')) return Response.json({ syncId: entry.syncId, deleted: true });
+      return Response.json({ id: 33, syncId: entry.syncId, version: calls.length - 1 });
+    };
+    for (let i = 0; i < 2; i++) await uploadBudgetChanges(f.database, {}, () => true);
+    assert.deepEqual(calls.map(c => c.method), ['POST', action === 'edit' ? 'PUT' : 'POST']);
+    assert.equal(calls[1].payload.expectedVersion, 0);
+    if (action === 'edit') assert.equal(Number(calls[1].payload.amount), 15);
+    assert.equal(f.balance(), action === 'edit' ? 5000 : 6500);
+    assert.equal(f.pending(), 0);
+  });
+}
+
+test('expired session and repeated outages retain exactly the same queued command', async t => {
+  const f = await createFixture(t);
+  const entry = await createEntry(f.database, { ...f.input, type: 'EXPENSE' });
+  const calls = [];
+  globalThis.testEntryFetch = async (url, { body }) => {
+    calls.push({ url, body });
+    if (calls.length === 2) return Response.json({}, { status: 401 });
+    if (calls.length < 4) throw Error('Disconnected');
+    return Response.json({ id: 3, syncId: entry.syncId, version: 0 });
+  };
+  const upload = () => uploadBudgetChanges(f.database, {}, () => true);
+  for (let i = 0; i < 3; i++) {
+    await assert.rejects(upload(), i === 1 ? { status: 401 } : undefined);
+    assert.equal(f.pending(), 1);
+  }
+  assert.equal(await upload(), 'complete');
+  assert.equal(calls.length, 4);
+  for (const call of calls) assert.deepEqual(call, calls[0]);
+  assert.equal(f.balance(), 4000);
+});
+
+test('three independent SQLite profiles converge after interrupted initial download', async t => {
+  const { initializeProfileBudget } = await import('../src/services/initialize-profile-budget.ts');
+  const account = randomUUID(), category = randomUUID();
+  const items = [
+    ['ACCOUNT', { syncId: account, name: 'Cash', currencyCode: 'EUR', iconKey: 'cash', shared: false,
+      archivedAt: null, description: null, amount: 75 }],
+    ['CATEGORY', { syncId: category, name: 'Food', type: 'EXPENSE', readOnly: false }],
+    ['ENTRY', { syncId: randomUUID(), title: 'Lunch', amount: 25, type: 'EXPENSE', description: null,
+      dateTime: '2024-02-29T12:00:00', accountSyncId: account, categorySyncId: category }],
+  ].map(([entityType, data], i) => ({ entityType, syncId: data.syncId, position: i + 1,
+    action: 'UPSERT', data: { ...data, id: i + 1, version: 1 } }));
+  let downloadId, interrupted = true, started = 0;
+  globalThis.testEntryFetch = async url => {
+    if (url.endsWith('/complete')) return new Response(null, { status: 204 });
+    if (url.endsWith('/downloads')) {
+      started++;
+      downloadId = randomUUID();
+      return Response.json({ mode: 'FULL', downloadId, itemCount: items.length });
+    }
+    const last = url.endsWith('after=2');
+    if (last && interrupted) throw Error('Network lost on page two');
+    return Response.json({ mode: 'FULL', downloadId, nextAfter: last ? null : 2,
+      nextCursor: last ? downloadId : null, items: last ? items.slice(2) : items.slice(0, 2) });
+  };
+  for (let i = 0; i < 3; i++) {
+    const { database, sqlite } = await createFixture(t, ':memory:', true);
+    const run = () => initializeProfileBudget(database, {});
+    if (interrupted) {
+      await assert.rejects(run(), /Network lost/);
+      assert.equal(sqlite.prepare('SELECT count(*) n FROM accounts').get().n, 0);
+      assert.equal(sqlite.prepare('SELECT initial_sync_complete n FROM sync_state').get().n, 0);
+      interrupted = false;
+    }
+    await run();
+    await run();
+    const row = sqlite.prepare('SELECT * FROM accounts').get();
+    assert.deepEqual([row.sync_id, row.opening_balance_minor, row.balance_minor], [account, 10000, 7500]);
+    assert.deepEqual(sqlite.prepare('SELECT sync_id FROM entries').all().map(r => r.sync_id), [items[2].syncId]);
+    assert.equal(sqlite.prepare('SELECT download_cursor FROM sync_state').get().download_cursor, downloadId);
+  }
+  assert.equal(started, 4);
+});
+
+test('currency precision, safe integer bounds and exact accumulated cents', async () => {
+  const { currencyFractionDigits, parseAmountToMinor, rateFromAmounts } = await import('../src/utils/money.ts');
+  assert.deepEqual(['JPY', 'EUR', 'KWD'].map(currencyFractionDigits), [0, 2, 3]);
+  assert.equal(parseAmountToMinor('1.1', 0), null);
+  assert.equal(parseAmountToMinor('1,001', 3), 1001);
+  assert.equal(parseAmountToMinor('90071992547409.91', 2), Number.MAX_SAFE_INTEGER);
+  assert.equal(parseAmountToMinor('90071992547409.92', 2), null);
+  assert.equal(rateFromAmounts(100, 'EUR', 160, 'JPY'), 160);
+  assert.equal(Array.from({ length: 10000 }, () => parseAmountToMinor('0.01', 2))
+    .reduce((a, b) => a + b), 10000);
+});
+
+test('cross-currency transfer, zero and negative balances, edit and reversal leave expense totals intact', async t => {
+  const { deleteTransfer } = await import('../src/repositories/transfer-repository.ts');
+  const { getEntries } = await import('../src/repositories/entry-repository.ts');
+  const f = await createFixture(t);
+  const yen = await createAccount(f.database, {
+    name: 'Yen', description: null, currencyCode: 'JPY', iconKey: 'cash', iconColor: null,
+    openingBalanceMinor: 0, isHidden: 0,
+  });
+  const input = { fromAccountSyncId: f.account.syncId, toAccountSyncId: yen.syncId,
+    amountMinor: 6500, targetAmountMinor: 10400, dateTime: new Date(2024, 1, 29, 12), description: '' };
+  const check = async (eur, jpy) => {
+    assert.equal(f.balance(), eur);
+    assert.equal(f.sqlite.prepare("SELECT balance_minor AS n FROM accounts WHERE currency_code='JPY'").get().n, jpy);
+    const expenses = await getEntries(f.database, { type: 'EXPENSE' });
+    assert.equal(expenses.reduce((n, e) => n + e.amountMinor, 0), 3500);
+    assert.equal((await getEntries(f.database, { type: 'INCOME' })).length, 0);
+  };
+  await createTransfer(f.database, input);
+  const id = f.sqlite.prepare('SELECT sync_id FROM transfers').get().sync_id;
+  await check(0, 10400);
+  await updateTransfer(f.database, id, { ...input, amountMinor: 7000, targetAmountMinor: 11200 });
+  await check(-500, 11200);
+  await deleteTransfer(f.database, id);
+  await check(6500, 0);
+});
+
+test('local day boundaries include leap day, DST changes and year rollover exactly once', async t => {
+  const { periodBounds, localDateKey } = await import('../src/utils/entry-period.ts');
+  const { getEntries } = await import('../src/repositories/entry-repository.ts');
+  const f = await createFixture(t);
+  for (const [day, next] of [['2024-02-29','2024-03-01'], ['2024-03-31','2024-04-01'],
+    ['2024-10-27','2024-10-28'], ['2024-12-31','2025-01-01']]) {
+    const bounds = periodBounds({ kind: 'range', from: day, through: day }, new Date(2025, 1, 1));
+    assert.deepEqual([localDateKey(bounds.from), localDateKey(bounds.to)], [day, next]);
+    for (const dateTime of [bounds.from, new Date(bounds.to.getTime() - 1000), bounds.to]) {
+      await createEntry(f.database, { ...f.input, dateTime, title: day, type: 'EXPENSE' });
+    }
+    const rows = await getEntries(f.database, { ...bounds, type: 'EXPENSE' });
+    assert.equal(rows.filter(row => row.title === day).length, 2);
+  }
+});
+
+test('a late completion cannot release a newer save or re-enable navigation after detach', async () => {
+  const { beginSave, saving } = await import('../src/services/pending-save.ts');
+  let visible = true;
+  const first = beginSave('entry', () => visible);
+  assert.equal(beginSave('entry', () => true), undefined);
+  visible = false;
+  await Promise.resolve();
+  assert.equal(first.visible(), false);
+  first.finish();
+  const next = beginSave('entry', () => true);
+  first.finish();
+  assert.equal(saving('entry'), true);
+  next.finish();
+  assert.equal(saving('entry'), false);
+});
+
+test('three SQLite clients reconcile competing offline edits and receive a renamed category', async t => {
+  const { initializeProfileBudget } = await import('../src/services/initialize-profile-budget.ts');
+  const account = { id: 1, syncId: randomUUID(), version: 0, name: 'Cash', currencyCode: 'EUR',
+    iconKey: 'cash', shared: false, description: null, archivedAt: null, amount: 75 };
+  const category = { id: 2, syncId: randomUUID(), version: 0, name: 'Food', type: 'EXPENSE', readOnly: false };
+  const entry = { id: 3, syncId: randomUUID(), version: 0, title: 'Lunch', amount: 25, type: 'EXPENSE',
+    description: null, accountSyncId: account.syncId, categorySyncId: category.syncId,
+    dateTime: '2024-02-29T12:00:00', currencyCode: 'EUR', accountName: 'Cash', categoryName: 'Food' };
+  const pages = new Map();
+  let accepted = 0;
+  globalThis.testEntryFetch = async (url, { body }) => {
+    if (url.endsWith('/complete')) return new Response(null, { status: 204 });
+    if (url.endsWith('/downloads')) {
+      const mode = JSON.parse(body).cursor ? 'DELTA' : 'FULL';
+      const downloadId = randomUUID();
+      const items = [account, category, entry].map((data, i) => ({
+        position: i + 1, action: 'UPSERT', entityType: ['ACCOUNT','CATEGORY','ENTRY'][i],
+        syncId: data.syncId, data: { ...data },
+      }));
+      pages.set(downloadId, { mode, downloadId, items, nextAfter: null, nextCursor: downloadId });
+      return Response.json({ mode, downloadId, itemCount: items.length });
+    }
+    if (url.includes('/downloads/')) return Response.json(pages.get(new URL(url).pathname.split('/').pop()));
+    const payload = JSON.parse(body);
+    assert.equal(payload.syncId, entry.syncId);
+    if (payload.expectedVersion !== entry.version)
+      return Response.json({ code: 'ENTRY_VERSION_CONFLICT', serverEntry: { ...entry, amount: String(entry.amount), lastEditedBy: { id: 42, username: 'owner' } } }, { status: 409 });
+    accepted++;
+    entry.amount = payload.amount;
+    entry.version++;
+    account.amount = 100 - entry.amount;
+    account.version++;
+    return Response.json(entry);
+  };
+  const devices = await Promise.all([0, 1, 2].map(() => createFixture(t, ':memory:', true)));
+  await Promise.all(devices.map(d => initializeProfileBudget(d.database, {})));
+  await Promise.all(devices.slice(0, 2).map((d, i) => updateEntry(d.database, entry.syncId, {
+    title: entry.title, accountSyncId: account.syncId, categorySyncId: category.syncId,
+    amountMinor: 3000 + 500 * i, dateTime: new Date(entry.dateTime), description: null,
+  })));
+  const upload = d => uploadBudgetChanges(d.database, {}, () => true);
+  await Promise.all(devices.map(upload));
+  const conflicts = await Promise.all(devices.map(d => listSyncConflicts(d.database)));
+  assert.equal(accepted, 1);
+  assert.equal(conflicts.flat().length, 1);
+  const loser = conflicts.findIndex(rows => rows.length === 1);
+  await resolveEntrySyncConflict(devices[loser].database, conflicts[loser][0], 'server');
+  category.name = 'Meals';
+  category.version++;
+  await Promise.all(devices.map(d => downloadProfileBudgetChanges(d.database, {})));
+  for (const { sqlite } of devices) {
+    assert.equal(sqlite.prepare('SELECT amount_minor n FROM entries').get().n, entry.amount * 100);
+    assert.equal(sqlite.prepare('SELECT balance_minor n FROM accounts').get().n, 10000 - entry.amount * 100);
+    assert.equal(sqlite.prepare('SELECT name FROM categories WHERE sync_id=?').get(category.syncId).name, 'Meals');
+    assert.equal(sqlite.prepare('SELECT count(*) n FROM sync_outbox').get().n, 0);
+  }
+});
+
+test('moving an expense between accounts debits and credits exactly once', async t => {
+  const f = await createFixture(t);
+  const target = await createAccount(f.database, {
+    name: 'Wallet', description: null, currencyCode: 'EUR', iconKey: 'cash', iconColor: null,
+    openingBalanceMinor: 1000, isHidden: 0,
+  });
+  const balances = () => f.sqlite.prepare('SELECT balance_minor amount FROM accounts ORDER BY name').all().map(r => r.amount);
+  await updateEntry(f.database, f.first.syncId, { ...f.input, accountSyncId: target.syncId });
+  assert.deepEqual(balances(), [9000, -1500]);
+  await updateEntry(f.database, f.first.syncId, { ...f.input, accountSyncId: target.syncId, amountMinor: 1000 });
+  assert.deepEqual(balances(), [9000, 0]);
+  await deleteEntry(f.database, f.first.syncId);
+  assert.deepEqual(balances(), [9000, 1000]);
 });

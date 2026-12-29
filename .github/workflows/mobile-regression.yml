@@ -1,0 +1,35 @@
+name: Mobile regression
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  regression:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      TZ: Europe/Helsinki
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - name: Run project tests
+        run: node --experimental-transform-types --test tests/*.test.mjs tests/*.test.cjs
+      - name: Verify date boundaries in other time zones
+        if: github.event_name == 'workflow_dispatch'
+        run: |
+          for zone in UTC America/New_York Asia/Kathmandu; do
+            TZ="$zone" node --experimental-transform-types --test tests/entry-sync-conflicts.test.mjs
+          done
+      - name: Ten-year backup and queue benchmark
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          BUDGET_LOAD: '1'
+        run: node --max-old-space-size=4096 --experimental-transform-types --test tests/budget-backup.test.mjs

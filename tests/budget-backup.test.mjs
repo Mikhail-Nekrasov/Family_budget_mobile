@@ -8,7 +8,7 @@ const mocks = {
     export { randomUUID };
     export const CryptoDigestAlgorithm = { SHA256: 'sha256' };
     export async function digestStringAsync(algorithm, value) { return createHash(algorithm).update(value).digest('hex'); }`,
-  '@/api/api-client': 'export function apiRequest(){ throw new Error("No network during import"); }',
+  '@/api/api-client': 'export function apiRequest(...args){ if (globalThis.bulkApi) return globalThis.bulkApi(...args); throw new Error("No network during import"); }',
   '@/api/api-error': 'export class ApiError extends Error {}',
   '@/services/group-snapshot-cache': 'export async function readGroupCache(db){ return db.groups; }',
 };
@@ -217,34 +217,35 @@ test('export group authors from cached usernames and membership without exposing
   assert.doesNotMatch(JSON.stringify(groups), /private|userId/);
 });
 
-test('five years of personal data and ten cached groups', { skip: process.env.BUDGET_LOAD !== '1' }, async t => {
+test('ten years, 100 accounts, 500 categories and 20 groups of 20 members', { skip: process.env.BUDGET_LOAD !== '1' }, async t => {
   const { workbook } = await import('../src/services/budget-workbook.ts');
   const { default: JSZip } = await import('jszip');
   const src = await database(t);
   const target = await database(t);
   const seq = size => 'WITH RECURSIVE seq(n) AS (VALUES(1) UNION ALL SELECT n+1 FROM seq WHERE n<' + size + ') ';
   await src.execAsync(`
-    ${seq(30)} INSERT INTO accounts(sync_id,name,currency_code,icon_key,opening_balance_minor,balance_minor)
+    ${seq(100)} INSERT INTO accounts(sync_id,name,currency_code,icon_key,opening_balance_minor,balance_minor)
       SELECT printf('00000000-0000-4000-8000-%012d', n),'Account '||n,'EUR','wallet',500000,500000 FROM seq;
-    ${seq(100)} INSERT INTO categories(sync_id,name,type,icon_key)
+    ${seq(500)} INSERT INTO categories(sync_id,name,type,icon_key)
       SELECT printf('00000000-0000-4100-8000-%012d',n),'Category '||n,'EXPENSE','category' FROM seq;
     ${seq(100000)} INSERT INTO entries(sync_id,title,type,amount_minor,date_time,account_sync_id,category_sync_id)
       SELECT printf('00000000-0000-4200-8000-%012d',n),'Purchase '||n,'EXPENSE',100,
-        strftime('%Y-%m-%dT12:00:00','2020-01-01','+'||((n-1)%1827)||' days'),
-        printf('00000000-0000-4000-8000-%012d',1+n%30),printf('00000000-0000-4100-8000-%012d',1+n%100) FROM seq;
+        strftime('%Y-%m-%dT12:00:00','2012-01-01','+'||((n-1)%3653)||' days'),
+        printf('00000000-0000-4000-8000-%012d',1+n%100),printf('00000000-0000-4100-8000-%012d',1+n%500) FROM seq;
     ${seq(10000)} INSERT INTO transfers(sync_id,from_account_sync_id,to_account_sync_id,amount_minor,target_amount_minor,
       source_currency_code,target_currency_code,date_time)
-      SELECT printf('00000000-0000-4300-8000-%012d',n),printf('00000000-0000-4000-8000-%012d',1+n%30),
-        printf('00000000-0000-4000-8000-%012d',1+(n+1)%30),20,20,'EUR','EUR',
-        strftime('%Y-%m-%dT12:00:00.000Z','2020-01-01','+'||((n-1)%1827)||' days') FROM seq;
+      SELECT printf('00000000-0000-4300-8000-%012d',n),printf('00000000-0000-4000-8000-%012d',1+n%100),
+        printf('00000000-0000-4000-8000-%012d',1+(n+1)%100),20,20,'EUR','EUR',
+        strftime('%Y-%m-%dT12:00:00.000Z','2012-01-01','+'||((n-1)%3653)||' days') FROM seq;
     UPDATE accounts SET balance_minor=500000-100*(SELECT count(*) FROM entries WHERE account_sync_id=accounts.sync_id)
       +20*(SELECT count(*) FROM transfers WHERE to_account_sync_id=accounts.sync_id)
       -20*(SELECT count(*) FROM transfers WHERE from_account_sync_id=accounts.sync_id);
   `);
-  src.groups = { groups: Array.from({ length: 10 }, (_, i) => ({
+  src.groups = { groups: Array.from({ length: 20 }, (_, i) => ({
     source: { group: { name: 'Group ' + i, mode: 'ACTIVE' } },
-    snapshot: { accounts: [{ id: 1, name: 'A', currencyCode: 'EUR', balance: 0 }], categories: [], shares: [],
-      entries: [{ title: 'Sample', type: 'EXPENSE', amount: 1, accountId: 1, dateTime: '2021-01-01T10:00:00' }] },
+    snapshot: { members: Array.from({ length: 20 }, (_, j) => ({ userId: j+1, username: 'Member '+j })),
+      accounts: [{ id: 1, name: 'A', currencyCode: 'EUR', balance: 0 }], categories: [], shares: [],
+      entries: [{ createdByUserId: 20, title: 'Sample', type: 'EXPENSE', amount: 1, accountId: 1, dateTime: '2021-01-01T10:00:00' }] },
   })) };
   let start = performance.now();
   function record(stage, bytes) {
@@ -255,28 +256,34 @@ test('five years of personal data and ten cached groups', { skip: process.env.BU
   const raw = JSON.stringify(file);
   record('json', Buffer.byteLength(raw));
   assert.deepEqual([file.accounts.length, file.categories.length, file.entries.length, file.transfers.length, file.groups.length],
-    [30, 100, 100000, 10000, 10]);
+    [100, 500, 100000, 10000, 20]);
   const p = await previewBudget(target, '2', raw);
   record('preview');
   await restoreBudget(target, p, [], true, () => true);
   record('restore');
   const balances = db => db.getAllAsync('SELECT name,balance_minor FROM accounts ORDER BY name');
   assert.deepEqual(await balances(target), await balances(src));
-  assert.equal((await target.getFirstAsync('SELECT count(*) n FROM sync_outbox')).n, 110130);
+  assert.equal((await target.getFirstAsync('SELECT count(*) n FROM sync_outbox')).n, 110600);
+  assert.ok(file.groups.every(group => group.entries[0].author === 'Member 19'));
+  const totals = await target.getAllAsync("SELECT substr(date_time,1,7) month, SUM(amount_minor) total FROM entries GROUP BY month");
+  assert.equal(totals.length, 120);
+  assert.equal(totals.reduce((sum, row) => sum + row.total, 0), 10000000);
+  assert.equal((await target.getFirstAsync('SELECT sum(balance_minor) total FROM accounts')).total, 40000000);
+  record('monthly aggregation and balance check');
   const again = await previewBudget(target, '2', raw);
   record('repeat');
-  assert.equal(again.plan.skipped, 110130);
+  assert.equal(again.plan.skipped, 110600);
   const { claimNextSyncCommand, acknowledgeSyncCommand } = await import('../src/repositories/sync-outbox-repository.ts');
-  for (let i = 0; i < 150; i++) {
+  for (let i = 0; i < 1000; i++) {
     const cmd = await claimNextSyncCommand(target, 'UTC');
     assert.ok(cmd);
     await acknowledgeSyncCommand(target, cmd.commandId, { entity: { id: i + 1, version: 0 }, accountVersionChanges: [] });
   }
-  record('150 local claims and acknowledgements');
+  record('1000 local claims and acknowledgements');
   const bytes = await workbook(file, 'ru');
   record('xlsx', bytes.length);
   const zip = await JSZip.loadAsync(bytes);
-  assert.equal(zip.file(/^xl\/worksheets\/sheet\d+\.xml$/).length, 15);
+  assert.equal(zip.file(/^xl\/worksheets\/sheet\d+\.xml$/).length, 25);
   for (const [sheet, size] of [[3, 100000], [4, 10000]]) {
     const xml = await zip.file('xl/worksheets/sheet' + sheet + '.xml').async('string');
     assert.equal(xml.split('<row>').length, size + 2);
@@ -458,4 +465,126 @@ test('same-day duplicate amounts survive legacy import and v2 re-import once per
   assert.equal((await preview()).incoming.length, 0);
   data.external[1].sync_id = data.external[0].sync_id;
   await assert.rejects(preview());
+});
+
+test('duplicate UUIDs and unsupported versions never modify a populated profile', async t => {
+  const db = await database(t);
+  const file = await fixture(t);
+  await restoreBudget(db, await previewBudget(db, '1', JSON.stringify(file)), [], false, () => true);
+  const before = await db.getAllAsync('SELECT * FROM sync_outbox ORDER BY rowid');
+  for (const name of ['accounts', 'categories', 'entries', 'transfers']) {
+    const bad = structuredClone(file);
+    bad[name].push(bad[name][0]);
+    await assert.rejects(previewBudget(db, '1', JSON.stringify(bad)));
+  }
+  await assert.rejects(previewBudget(db, '1', JSON.stringify({ ...file, version: 999 })));
+  assert.deepEqual(await db.getAllAsync('SELECT * FROM sync_outbox ORDER BY rowid'), before);
+});
+
+test('out of space during import rolls back the queue, records and profile mapping, then permits retry', async t => {
+  const db = await database(t);
+  const raw = JSON.stringify(await fixture(t));
+  const preview = await previewBudget(db, '2', raw);
+  const run = db.runAsync;
+  let writes = 0;
+  db.runAsync = async (...args) => {
+    if (++writes === 5) throw Error('SQLITE_FULL');
+    return run(...args);
+  };
+  await assert.rejects(restoreBudget(db, preview, [], false, () => true), /SQLITE_FULL/);
+  db.runAsync = run;
+  for (const table of ['accounts','categories','entries','transfers','sync_outbox'])
+    assert.equal((await db.getFirstAsync('SELECT count(*) n FROM ' + table)).n, 0);
+  await restoreBudget(db, await previewBudget(db, '2', raw), [], false, () => true);
+  assert.equal((await db.getFirstAsync('SELECT count(*) n FROM entries')).n, 1);
+});
+
+test('migration interruption rolls back DDL and user version, retry preserves outbox', async t => {
+  const db = await database(t);
+  await restoreBudget(db, await previewBudget(db, '1', JSON.stringify(await fixture(t))), [], false, () => true);
+  const before = await db.getAllAsync('SELECT * FROM sync_outbox ORDER BY rowid');
+  await db.execAsync('DROP INDEX idx_outbox_claim; DROP INDEX idx_outbox_dependency; PRAGMA user_version=33');
+  const exec = db.execAsync;
+  db.execAsync = async sql => {
+    await exec(sql);
+    if (sql.includes('idx_outbox_claim')) throw Error('migration interrupted');
+  };
+  await assert.rejects(initializeDatabase(db), /migration interrupted/);
+  assert.equal((await db.getFirstAsync('PRAGMA user_version')).user_version, 33);
+  assert.equal((await db.getFirstAsync("SELECT count(*) n FROM sqlite_master WHERE name LIKE 'idx_outbox_%'")).n, 0);
+  db.execAsync = exec;
+  await initializeDatabase(db);
+  assert.equal((await db.getFirstAsync('PRAGMA user_version')).user_version, 34);
+  assert.deepEqual(await db.getAllAsync('SELECT * FROM sync_outbox ORDER BY rowid'), before);
+});
+
+test('private group credentials and email never enter JSON or workbook parts', async t => {
+  const db = await database(t);
+  const secrets = { email: 'sentinel@example.org', password: 'sentinel-password', refreshToken: 'sentinel-token' };
+  db.groups = { groups: [{ source: { group: { name: 'Team', mode: 'ACTIVE', ...secrets } },
+    snapshot: { members: [{ userId: 7, username: 'Alex', ...secrets }], accounts: [], categories: [], shares: [],
+      entries: [{ title: 'Lunch', type: 'EXPENSE', amount: 1, dateTime: '2024-02-29T10:00:00', createdByUserId: 7, ...secrets }] } }] };
+  const data = await exportBudget(db, '1', 'en', null);
+  assert.equal(data.groups[0].entries[0].author, 'Alex');
+  assert.doesNotMatch(JSON.stringify(data), /sentinel/);
+  const { workbook } = await import('../src/services/budget-workbook.ts');
+  const { default: JSZip } = await import('jszip');
+  const zip = await JSZip.loadAsync(await workbook(data, 'en'));
+  for (const part of Object.values(zip.files)) if (!part.dir) assert.doesNotMatch(await part.async('string'), /sentinel/);
+});
+
+test('bulk import through the outbox and a paged full sync to another database', async t => {
+  const { claimNextSyncCommand, acknowledgeSyncCommand } = await import('../src/repositories/sync-outbox-repository.ts');
+  const { initializeProfileBudget } = await import('../src/services/initialize-profile-budget.ts');
+  const first = await database(t);
+  const second = await database(t);
+  const data = await fixture(t);
+  data.transfers = [];
+  data.accounts = data.accounts.filter(a => a.name === 'A');
+  data.entries = Array.from({ length: 2000 }, (_, i) => ({
+    ...data.entries[0], sync_id: crypto.randomUUID(), title: 'Row ' + i, amount_minor: 1,
+  }));
+  data.balances = { [data.accounts[0].sync_id]: 3000 };
+  const raw = JSON.stringify(data);
+  await restoreBudget(first, await previewBudget(first, '1', raw), [], false, () => true);
+  const rows = [];
+  let balance = 0;
+  for (let id = 1; id <= 2002; id++) {
+    const cmd = await claimNextSyncCommand(first, 'UTC');
+    assert.ok(cmd);
+    const body = JSON.parse(cmd.request.body);
+    const row = { ...body, id, version: 0 };
+    if (cmd.entityType === 'ACCOUNT') {
+      balance = Math.round(body.amount * 100);
+      Object.assign(row, { archivedAt: null, shared: false });
+    } else if (cmd.entityType === 'CATEGORY') row.readOnly = false;
+    else {
+      assert.equal(cmd.entityType, 'ENTRY');
+      balance -= Math.round(body.amount * 100);
+    }
+    rows.push({ position: id, action: 'UPSERT', entityType: cmd.entityType, syncId: body.syncId, data: row });
+    await acknowledgeSyncCommand(first, cmd.commandId, { entity: { id, version: 0 }, accountVersionChanges: [] });
+  }
+  assert.equal(await claimNextSyncCommand(first, 'UTC'), null);
+  assert.equal(balance, 3000);
+  rows.find(r => r.entityType === 'ACCOUNT').data.amount = balance / 100;
+  const downloadId = crypto.randomUUID();
+  t.after(() => { delete globalThis.bulkApi; });
+  globalThis.bulkApi = async path => {
+    if (path.endsWith('/downloads')) return { downloadId, mode: 'FULL', itemCount: rows.length };
+    if (path.endsWith('/complete')) return;
+    const after = Number(path.split('after=')[1]);
+    const items = rows.slice(after, after + 200);
+    const next = after + items.length;
+    return { downloadId, mode: 'FULL', items, nextAfter: next < rows.length ? next : null,
+      nextCursor: next === rows.length ? downloadId : null };
+  };
+  await initializeProfileBudget(second, {});
+  for (const sql of [
+    'SELECT sync_id, opening_balance_minor, balance_minor FROM accounts',
+    'SELECT sync_id, name, type FROM categories',
+    'SELECT sync_id, title, amount_minor, account_sync_id, category_sync_id FROM entries ORDER BY sync_id',
+  ]) assert.deepEqual(await second.getAllAsync(sql), await first.getAllAsync(sql));
+  assert.deepEqual(await second.getAllAsync('PRAGMA foreign_key_check'), []);
+  assert.equal((await previewBudget(first, '1', raw)).plan.skipped, 2002);
 });
