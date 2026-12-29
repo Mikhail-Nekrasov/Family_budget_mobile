@@ -29,7 +29,6 @@ export function StartupLayout({ children, phase }: { children: ReactNode; phase:
 
     if (pending.current.size === 0) {
       finished.current = true;
-      if (__DEV__) console.info('[STARTUP] All menu screens laid out');
       setReady(true);
     }
   }, []);
@@ -39,9 +38,6 @@ export function StartupLayout({ children, phase }: { children: ReactNode; phase:
     const timer = setTimeout(() => {
       if (finished.current) return;
       finished.current = true;
-      if (__DEV__) {
-        console.info('[STARTUP] Opening after timeout; pending:', [...pending.current]);
-      }
       setReady(true);
     }, STARTUP_TIMEOUT_MS);
     return () => clearTimeout(timer);

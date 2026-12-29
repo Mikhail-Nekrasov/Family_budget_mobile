@@ -73,8 +73,8 @@ export async function ensureDailyExchangeRates(
     }
     try {
       return await downloadExchangeRates(database);
-    } catch (error) {
-      console.warn('Could not check daily exchange rates; using saved rates', error);
+    } catch {
+      if (__DEV__) console.warn('Could not check daily exchange rates; using saved rates');
       return (await getExchangeRateSnapshot(database)) ?? cached?.snapshot ?? null;
     }
   })();

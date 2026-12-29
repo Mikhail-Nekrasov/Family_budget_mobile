@@ -154,8 +154,8 @@ export function AccountForm({ account, onSaved, onCancel, sharedView }: Props) {
         if (active) {
           setCanDelete(allowed);
         }
-      } catch (error) {
-        console.warn('Failed to check account deletion', error);
+      } catch {
+        if (__DEV__) console.warn('Failed to check account deletion');
 
         if (active) {
           setCanDelete(false);
@@ -227,8 +227,8 @@ export function AccountForm({ account, onSaved, onCancel, sharedView }: Props) {
           openingBalanceMinor,
         });
       }
-    } catch (error) {
-      console.warn('Failed to save account', error);
+    } catch {
+      if (__DEV__) console.warn('Failed to save account');
 
       showFormError(translations.accounts.saveAccountError);
       return;
@@ -264,8 +264,8 @@ export function AccountForm({ account, onSaved, onCancel, sharedView }: Props) {
         return;
       }
       await actions[action](database, account.syncId);
-    } catch (error) {
-      console.warn('Failed to change account', error);
+    } catch {
+      if (__DEV__) console.warn('Failed to change account');
 
       showAlert(
         translations.common.error,
@@ -303,8 +303,8 @@ export function AccountForm({ account, onSaved, onCancel, sharedView }: Props) {
         return;
       }
       await changeAccount('archive');
-    } catch (error) {
-      console.warn('Failed to check account sharing', error);
+    } catch {
+      if (__DEV__) console.warn('Failed to check account sharing');
       showAlert(translations.common.error, translations.accounts.accountActionError);
     } finally {
       setCheckingShares(false);

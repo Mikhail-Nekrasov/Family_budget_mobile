@@ -63,8 +63,8 @@ export default function TransferHistoryScreen() {
       setTransfers(rows);
       setAccounts([...current, ...archived]);
       setStatus('ready');
-    } catch (error) {
-      console.warn('Failed to load transfer history', error);
+    } catch {
+      if (__DEV__) console.warn('Failed to load transfer history');
       if (request !== requestId.current) return;
 
       setStatus((current) => current === 'ready' ? current : 'error');

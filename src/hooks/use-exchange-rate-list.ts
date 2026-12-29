@@ -67,8 +67,8 @@ export function useExchangeRateList(date: string | null) {
             setState({ date, data: updated, loading: false, failed: false });
           }
         }
-      } catch (error) {
-        console.warn('Failed to load exchange rate list', error);
+      } catch {
+        if (__DEV__) console.warn('Failed to load exchange rate list');
         if (active) {
           setState((current) => ({ ...current, failed: true }));
         }
@@ -90,9 +90,9 @@ export function useExchangeRateList(date: string | null) {
     void readRateList(database, null).then((cached) => {
       if (!active || hasFocused.current) return;
       setState({ date: null, data: cached, loading: false, failed: false });
-    }).catch((error) => {
+    }).catch(() => {
       if (!active || hasFocused.current) return;
-      console.warn('Failed to preload exchange rates', error);
+      if (__DEV__) console.warn('Failed to preload exchange rates');
       setState({ date: null, data: EMPTY_DATA, loading: false, failed: true });
     }).finally(() => {
       if (active && !hasFocused.current) setLocalReady(true);

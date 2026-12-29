@@ -127,8 +127,8 @@ export function AutomaticBudgetUpload({ children }: PropsWithChildren) {
             if (await syncGroupCache(database, userId, headers) && active) {
               setDownloadRevision((value) => value + 1);
             }
-          } catch (error) {
-            if (__DEV__) console.warn('[BudgetSync] Group cache refresh failed', error);
+          } catch {
+            if (__DEV__) console.warn('[BudgetSync] Group cache refresh failed');
           }
           if (!connected()) return 'complete';
           void refreshAccount(userId).catch(() => undefined);
@@ -157,7 +157,7 @@ export function AutomaticBudgetUpload({ children }: PropsWithChildren) {
       void reloadConflicts().catch(() => undefined);
       if (error instanceof ApiError && error.status === 409) {
         rejectedWithoutComparison = true;
-        if (__DEV__) console.warn(`[BudgetSync] ${stage}: HTTP 409 ${error.path ?? ''} — ${error.message}`);
+        if (__DEV__) console.warn(`[BudgetSync] ${stage}: HTTP 409`);
         showPhase('conflict');
         return false;
       }
@@ -165,7 +165,7 @@ export function AutomaticBudgetUpload({ children }: PropsWithChildren) {
         || error.status === 408 || error.status === 429 || error.status >= 500;
       if (__DEV__) {
         const cause = error instanceof ApiError ? `HTTP ${error.status}`
-          : error instanceof Error ? `${error.constructor.name}: ${error.message}` : typeof error;
+          : error instanceof Error ? 'Request failed' : typeof error;
         console.warn(`[BudgetSync] ${stage}: ${cause}`);
       }
       showPhase(retry ? 'retrying' : 'failed');

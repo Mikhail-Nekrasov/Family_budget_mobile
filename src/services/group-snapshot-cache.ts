@@ -115,7 +115,7 @@ export async function syncGroupCache(database: SQLiteDatabase, userId: string, h
       item.ownedPermissions = ownedPermissions;
     } catch (error) {
       if (error instanceof ApiError && (error.status === 403 || error.status === 404)) denied.add(groupId);
-      else if (__DEV__) console.warn('[BudgetSync] Group snapshot refresh failed', groupId);
+      else if (__DEV__) console.warn('[BudgetSync] Group snapshot refresh failed');
     }
   }
 

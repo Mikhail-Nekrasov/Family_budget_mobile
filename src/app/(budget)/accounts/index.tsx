@@ -97,7 +97,7 @@ export default function AccountsScreen() {
         }
       }
       setSharedAccounts([...unique.values()]);
-    }).catch((error) => console.warn('Failed to load shared accounts', error));
+    }).catch(() => { if (__DEV__) console.warn('Failed to load shared accounts'); });
     return () => { active = false; };
   }, [database, revision, showShared, user]);
 
@@ -114,8 +114,8 @@ export default function AccountsScreen() {
     move: moveAccount, finish: finishReordering, cancel: cancelReordering } = useReorderDraft<Account>({
     save: (rows) => saveAccountOrder(database, rows.map(({ syncId }) => syncId)),
     onSaved: (rows) => setAccounts(rows),
-    onError: (error) => {
-      console.warn('Failed to save account order', error);
+    onError: () => {
+      if (__DEV__) console.warn('Failed to save account order');
       Alert.alert(translations.common.error, translations.accounts.saveAccountOrderError);
     },
   });

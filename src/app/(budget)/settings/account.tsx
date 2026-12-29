@@ -1,9 +1,10 @@
 import { usePendingSave } from '@/hooks/use-pending-save';
 import { showAlert, wholeWords } from '@/components/show-alert';
 import { refreshAccount, useAccountProfile } from '@/api/account-profile';
-import { useFocusEffect, useNavigation, usePreventRemove, useRouter } from 'expo-router';
+import { useFocusEffect, useLocalSearchParams, useNavigation, usePreventRemove, useRouter } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
 import { Image, Keyboard, Platform, Pressable, ScrollView, Switch, Text, TextInput, useWindowDimensions, View } from 'react-native';
+import { deleteIntroLayout } from '@/utils/delete-intro-layout';
 import { getPandaFrame, SPLASH_FRAME } from '@/components/login-pandas';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { apiRequest } from '@/api/api-client';
@@ -28,29 +29,40 @@ import { useThemeColors } from '@/hooks/use-theme-colors';
 type Purpose = 'password' | 'email' | 'newEmail' | 'delete';
 type Page = 'appleLink' | 'main' | 'devices' | 'lock' | 'deleteIntro' | 'leaveAll' | 'owners' | 'form' | 'code';
 
-function DeleteIntroPanda() {
-  const { width, height } = useWindowDimensions();
-  const insets = useSafeAreaInsets();
-  const frame = getPandaFrame(0);
-  const cover = Math.max(width / SPLASH_FRAME.width, height / SPLASH_FRAME.height);
-  const top = Math.max(insets.top + 56, (height - SPLASH_FRAME.height * cover) / 2 + frame.y * cover);
-  const scale = Math.min(cover, Math.max(0, height - top - insets.bottom - 80) / frame.height);
-  return <Image source={require('../../../../assets/images/panda-delete-intro.png')} resizeMode="contain"
-    accessible={false} pointerEvents="none" style={{
-      marginTop: top - insets.top - 56, marginLeft: (width - SPLASH_FRAME.width * cover) / 2 + frame.x * cover
-        + frame.width * (cover - scale) / 2,
-      width: frame.width * scale, height: frame.height * scale,
-    }} />;
+function DeleteIntro({ layout }: { layout: ReturnType<typeof deleteIntroLayout> }) {
+  const { translations: { security, dataManagement } } = useLanguage();
+  const colors = useThemeColors();
+  const message = {
+    backgroundColor: colors.surface, borderRadius: 16, color: colors.textPrimary,
+    textAlign: 'left' as const, padding: layout.padding, flexShrink: 1,
+    fontSize: layout.fontSize, lineHeight: layout.lineHeight,
+  };
+  return <View style={{ flex: 1, paddingHorizontal: 20 }}>
+    <View style={{ height: layout.marginTop + layout.imageHeight }} />
+    <View style={{ flex: 1, gap: 12, justifyContent: 'center', paddingVertical: 12 }}>
+      <Text adjustsFontSizeToFit style={message}>{security.deleteIntro}</Text>
+      <Text adjustsFontSizeToFit style={message}>{dataManagement.before}</Text>
+    </View>
+  </View>;
 }
 
 export default function SecurityScreen() {
+  // A cancelled deletion starts a clean account flow. Ordinary Back keeps the current step.
+  const { cancelledExport } = useLocalSearchParams<{ cancelledExport?: string }>();
+  return <AccountFlow key={cancelledExport ?? 'initial'} />;
+}
+
+function AccountFlow() {
+  const { width, height } = useWindowDimensions();
+  const insets = useSafeAreaInsets();
+  const intro = deleteIntroLayout(width, height, insets.top, insets.bottom, getPandaFrame(0), SPLASH_FRAME);
   const { user, withBudgetSession, signOut, eraseLocal } = useBudgetAuth();
   const available = useAppleAvailable();
   const router = useRouter();
   const { groups } = useGroupDirectory();
   const offline = useOffline();
   const c = useThemeColors();
-  const { locale, translations: { auth: a, security: s, common } } = useLanguage();
+  const { locale, translations: { auth: a, security: s, dataManagement, common } } = useLanguage();
   const profile = useAccountProfile(user?.userId);
   const [page, setPage] = useState<Page>('main');
   const [purpose, setPurpose] = useState<Purpose>('password');
@@ -109,6 +121,7 @@ export default function SecurityScreen() {
 
   function home() {
     Keyboard.dismiss(); setSaved(false);
+    setEditor(null); setArchiveApproved(false);
     setPage('main'); setError(''); setPassword(''); setNext(''); setConfirmation('');
     setCode(''); setEmail(''); setId(''); setProof('');
   }
@@ -263,6 +276,24 @@ export default function SecurityScreen() {
   function back() {
     if (deleting) return;
     operation.detach();
+    if (page === 'code' && purpose !== 'delete') {
+      Keyboard.dismiss();
+      setError(''); setProof(''); setCode(''); setId(''); setEditor(null);
+      // The old address challenge has already been consumed at this point.
+      if (purpose === 'newEmail') setPurpose('email');
+      setPage('form');
+      return;
+    }
+    if (purpose === 'delete' && (page === 'code' || page === 'form')) {
+      Keyboard.dismiss();
+      setError(''); setProof(''); setCode(''); setId(''); setPassword('');
+      if (page === 'code') setPage('form');
+      else {
+        setArchiveApproved(false);
+        setPage(profile?.groups.length ? 'owners' : 'deleteIntro');
+      }
+      return;
+    }
     previous();
   }
   usePreventRemove(deleting || page !== 'main', back);
@@ -281,12 +312,13 @@ export default function SecurityScreen() {
         </Pressable>
       ) : null} />
     <SafeAreaView edges={['bottom']} style={{ flex: 1 }}>
+      <Image source={require('../../../../assets/images/panda-delete-intro.png')} resizeMode="contain" fadeDuration={0}
+        accessible={false} pointerEvents="none" style={{
+          position: 'absolute', top: 0, alignSelf: 'center', opacity: page === 'deleteIntro' ? 1 : 0,
+          marginTop: intro.marginTop, width: intro.imageWidth, height: intro.imageHeight,
+        }} />
       {page === 'deleteIntro' ? (
-        <ScrollView style={{ flex: 1 }} contentContainerStyle={{ gap: 20, paddingBottom: 20 }}
-          contentInsetAdjustmentBehavior="never" alwaysBounceVertical={false}>
-          <DeleteIntroPanda />
-          <Text style={[card, { marginHorizontal: 20, textAlign: 'center', lineHeight: 23 }]}>{s.deleteIntro}</Text>
-        </ScrollView>
+        <DeleteIntro layout={intro} />
       ) : <ScrollView key={page} style={{ flex: 1 }} automaticallyAdjustKeyboardInsets keyboardShouldPersistTaps="handled"
         contentContainerStyle={{ padding: 20, gap: 12 }}>
         {page === 'main' && <>
@@ -302,6 +334,8 @@ export default function SecurityScreen() {
           {profile?.apple && blocked && <Text style={{ color }}>{a.unlinkHint}</Text>}
           <AppButton nativeGlass rightIcon="devices" title={s.devices} disabled={disabled || !profile} onPress={() => setPage('devices')} />
           {privacy && <AppButton nativeGlass rightIcon="appLock" disabled={busy} title={s.lock} onPress={() => setPage('lock')} />}
+          <AppButton nativeGlass rightIcon="dataManagement" disabled={busy || !user} title={dataManagement.title}
+            onPress={() => router.push('/settings/data')} />
           <AppButton nativeGlass rightIcon="logout" title={a.signOut} onPress={signOut} disabled={busy} />
           {!profile && !!error && <AppButton nativeGlass title={a.retry} onPress={() => void refresh()} />}
         </>}
@@ -331,7 +365,7 @@ export default function SecurityScreen() {
           </View>;
         })}
         {page === 'owners' && <>
-          <Text style={{color}}>{s.transfer}</Text>
+          <Text style={[card, { textAlign: 'left' }]}>{s.transfer}</Text>
           <AppButton nativeGlass title={s.leaveAll} disabled={disabled} onPress={() => setPage('leaveAll')} />
           <AppButton nativeGlass title={s.archive} disabled={disabled} onPress={() => { setArchiveApproved(true); setPage('form'); }} />
         </>}
@@ -404,12 +438,14 @@ export default function SecurityScreen() {
         {!!error && <Text accessibilityLiveRegion="polite" style={{color}}>{error}</Text>}
       </ScrollView>}
       {page !== 'main' && <View style={{ paddingHorizontal: 20, paddingBottom: 12, gap: 12 }}>
-        {page === 'deleteIntro' ? (
-          <AppButton nativeGlass variant="destructive" rightIcon="delete" title={s.remove} disabled={disabled || !profile} onPress={() => begin('delete')} />
-        ) : <>
-          {page === 'devices' && <AppButton nativeGlass rightIcon="logoutDevices" title={s.others} disabled={disabled} onPress={revokeOthers} />}
-          <AppButton nativeGlass rightIcon="cancel" title={a.cancel} disabled={busy} onPress={page === 'leaveAll' ? back : home} />
+        {page === 'deleteIntro' && <>
+          <AppButton nativeGlass compact={intro.tiny} rightIcon="dataExport" title={dataManagement.exportData} disabled={busy || !user}
+            onPress={() => router.push({ pathname: '/settings/data', params: { mode: 'export' } })} />
+          <AppButton nativeGlass compact={intro.tiny} variant="destructive" rightIcon="delete" title={s.remove}
+            disabled={disabled || !profile} onPress={() => begin('delete')} />
         </>}
+        {page === 'devices' && <AppButton nativeGlass rightIcon="logoutDevices" title={s.others} disabled={disabled} onPress={revokeOthers} />}
+        <AppButton nativeGlass compact={page === 'deleteIntro' && intro.tiny} rightIcon="cancel" title={a.cancel} disabled={busy} onPress={home} />
       </View>}
     </SafeAreaView>
   </ScreenBackground>;

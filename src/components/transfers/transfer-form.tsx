@@ -354,8 +354,8 @@ export function TransferForm({ accounts: personalAccounts, initialSelection, tra
       let synchronize: void | boolean;
       try {
         synchronize = await run();
-      } catch (error) {
-        console.warn('Failed to change transfer', error);
+      } catch {
+        if (__DEV__) console.warn('Failed to change transfer');
         showFormError(action === 'delete' ? translations.transfers.deleteTransferError : translations.transfers.saveTransferError);
         return;
       }

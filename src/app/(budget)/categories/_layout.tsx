@@ -1,12 +1,11 @@
 import { useThemeColors } from '@/hooks/use-theme-colors';
 import { Stack } from 'expo-router';
-import { } from 'react-native';
 
 import { MenuButton } from '@/components/menu-button';
 import { useLanguage } from '@/hooks/use-language';
 
 export const unstable_settings = {
-  anchor: 'categories',
+  anchor: 'index',
 };
 
 export default function CategoriesLayout() {
@@ -23,7 +22,7 @@ export default function CategoriesLayout() {
       }}
     >
       <Stack.Screen
-        name="categories"
+        name="index"
         options={{
           title: translations.navigation.categories,
           headerLeft: () => <MenuButton />,

@@ -74,8 +74,8 @@ export default function AccountOverviewScreen() {
         if (!active) return;
         setData({ accounts: [...accounts, ...archived], snapshot, primaryCurrency });
         setFailed(false);
-      } catch (error) {
-        console.warn('Failed to load account overview', error);
+      } catch {
+        if (__DEV__) console.warn('Failed to load account overview');
         if (active) {
           setData(null);
           setFailed(true);

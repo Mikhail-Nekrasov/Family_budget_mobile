@@ -57,7 +57,7 @@ export function useEntryConversion({
       if (active) setCurrent(cached);
     }
     function refreshCurrent() {
-      void readCurrent().catch((error) => console.warn('Failed to read saved exchange rates', error));
+      void readCurrent().catch(() => { if (__DEV__) console.warn('Failed to read saved exchange rates'); });
     }
     refreshCurrent();
     const subscription = addDatabaseChangeListener(({ databaseFilePath, tableName }) => {
@@ -77,7 +77,7 @@ export function useEntryConversion({
       setRefreshingCurrent(true);
       await ensureDailyExchangeRates(database).then((snapshot) => {
         if (active) setCurrent(snapshot);
-      }).catch((error) => console.warn('Failed to load current exchange rates', error))
+      }).catch(() => { if (__DEV__) console.warn('Failed to load current exchange rates'); })
         .finally(() => { if (active) setRefreshingCurrent(false); });
     }
     void loadCurrent();
@@ -99,8 +99,8 @@ export function useEntryConversion({
         if (active && online && appState === 'active') {
           await refreshHistoricalRates(database, requests, readCache, () => active);
         }
-      } catch (error) {
-        console.warn('Failed to load historical exchange rates', error);
+      } catch {
+        if (__DEV__) console.warn('Failed to load historical exchange rates');
       } finally {
         if (active) {
           setRefreshingHistory(false);

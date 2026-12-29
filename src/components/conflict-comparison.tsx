@@ -15,7 +15,6 @@ export function ConflictComparison({ language, color, title, rows, localInfo, se
 }) {
   const translations = languages[language].messages;
   const text = translations.synchronization.comparison;
-  const colors = useThemeColors();
   const [choice, setChoice] = useState<'local' | 'server' | null>(null);
   const [failed, setFailed] = useState(false);
   const saving = useRef(false);
@@ -29,38 +28,10 @@ export function ConflictComparison({ language, color, title, rows, localInfo, se
       setChoice(null);
     }
   }
-  const card = { backgroundColor: colors.surface, borderColor: colors.border };
   return (
     <View style={styles.container}>
       {title && <Text style={[styles.title, { color }]}>{title}</Text>}
-      <View>
-        <View style={styles.row}>
-          {(['local', 'server'] as const).map((side) => (
-            <View key={side} style={[styles.cell, styles.top, card]}>
-              <Text style={[styles.title, { color }]}>{text[side]}</Text>
-              {(side === 'local' ? localInfo : serverInfo) && (
-                <Text style={{ color }}>{side === 'local' ? localInfo : serverInfo}</Text>
-              )}
-            </View>
-          ))}
-        </View>
-        {rows.map((row) => (
-          <View key={row.key ?? row.label} style={styles.row}>
-            {(['local', 'server'] as const).map((side) => (
-              <View key={side} style={[styles.cell, card]}>
-                {row.label && <Text style={[styles.label, { color }]}>{row.label}</Text>}
-                {typeof row[side] === 'string' || typeof row[side] === 'number'
-                  ? <Text selectable style={{ color }}>{row[side]}</Text> : row[side]}
-              </View>
-            ))}
-          </View>
-        ))}
-        <View style={styles.row}>
-          {(['local', 'server'] as const).map((side) => (
-            <View key={side} style={[styles.cell, styles.bottom, card]} />
-          ))}
-        </View>
-      </View>
+      <ComparisonTable headings={text} color={color} rows={rows} localInfo={localInfo} serverInfo={serverInfo} />
       <Text style={[styles.title, styles.choose, { color }]}>{text.choose}</Text>
       <View style={styles.row}>
         {(['local', 'server'] as const).map((side) => (
@@ -72,6 +43,47 @@ export function ConflictComparison({ language, color, title, rows, localInfo, se
         ))}
       </View>
       {failed && <Text accessibilityLiveRegion="polite" style={{ color }}>{text.failed}</Text>}
+    </View>
+  );
+}
+
+export function ComparisonTable({ headings, color, rows, localInfo, serverInfo }: {
+  headings: { local: string; server: string };
+  color: string;
+  rows: ConflictComparisonRow[];
+  localInfo?: string;
+  serverInfo?: string;
+}) {
+  const colors = useThemeColors();
+  const card = { backgroundColor: colors.surface, borderColor: colors.border };
+  return (
+    <View>
+      <View style={styles.row}>
+        {(['local', 'server'] as const).map((side) => (
+          <View key={side} style={[styles.cell, styles.top, card]}>
+            <Text style={[styles.title, { color }]}>{headings[side]}</Text>
+            {(side === 'local' ? localInfo : serverInfo) && (
+              <Text style={{ color }}>{side === 'local' ? localInfo : serverInfo}</Text>
+            )}
+          </View>
+        ))}
+      </View>
+      {rows.map((row) => (
+        <View key={row.key ?? row.label} style={styles.row}>
+          {(['local', 'server'] as const).map((side) => (
+            <View key={side} style={[styles.cell, card]}>
+              {row.label && <Text style={[styles.label, { color }]}>{row.label}</Text>}
+              {typeof row[side] === 'string' || typeof row[side] === 'number'
+                ? <Text selectable style={{ color }}>{row[side]}</Text> : row[side]}
+            </View>
+          ))}
+        </View>
+      ))}
+      <View style={styles.row}>
+        {(['local', 'server'] as const).map((side) => (
+          <View key={side} style={[styles.cell, styles.bottom, card]} />
+        ))}
+      </View>
     </View>
   );
 }

@@ -45,8 +45,8 @@ export function useAnalyticsEntries(type: EntryType | 'SUMMARY', period: EntryPe
         ]);
         const entries = entryLists.flat();
         if (active) setResult({ key: queryKey, data: { accounts: [...accounts, ...archived], categories, entries, currency } });
-      } catch (error) {
-        console.warn('Failed to load analytics entries', error);
+      } catch {
+        if (__DEV__) console.warn('Failed to load analytics entries');
         if (active) setResult({ key: queryKey, data: null });
       }
     }

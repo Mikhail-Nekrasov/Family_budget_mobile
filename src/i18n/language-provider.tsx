@@ -56,8 +56,8 @@ export function LanguageProvider({ children }: PropsWithChildren) {
     automatic.current = false;
     setRequestLanguage(code);
     update(code);
-    void AsyncStorage.setItem(LANGUAGE_STORAGE_KEY, code).catch(error => {
-      console.warn('Failed to save language setting', error);
+    void AsyncStorage.setItem(LANGUAGE_STORAGE_KEY, code).catch(() => {
+      if (__DEV__) console.warn('Failed to save language setting');
     });
   }
 

@@ -1,7 +1,13 @@
 import Svg, { Path } from 'react-native-svg';
 
 const ACTION_ICON_PATHS = {
-  cameraAdd: 'M14 5H9L7 8H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h15a2 2 0 0 0 2-2v-8M20.5 2v6m-2.5-3h5M15 14a3.5 3.5 0 1 1-7 0 3.5 3.5 0 1 1 7 0',
+  dataManagement: 'M3 6a8 3 0 1 0 16 0 8 3 0 1 0-16 0M3 6v12q1 3 9 3M3 12q2 3 9 3M19 6v4M15 14h7l-2-2m2 6h-7l2 2',
+  dataExport: 'M15 7V4q0-2-2-2H5Q3 2 3 4v16q0 2 2 2h8q2 0 2-2v-3M8 5h2M8 19h2M9 12h13m-4-4 4 4-4 4',
+  dataImport: 'M15 7V4q0-2-2-2H5Q3 2 3 4v16q0 2 2 2h8q2 0 2-2v-3M8 5h2M8 19h2M22 12H8m4-4-4 4 4 4',
+  currentDevice: 'M7 2h10a1 1 0 0 1 1 1v18a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V3a1 1 0 0 1 1-1ZM10 5h4M11 19h2',
+  jsonBackup: 'M5 2h9l5 5v15H5ZM14 2v6h5M10 10q-1.5 0-1.5 1.5v1q0 1.5-1.3 1.5 1.3 0 1.3 1.5v1Q8.5 18 10 18M14 10q1.5 0 1.5 1.5v1q0 1.5 1.3 1.5-1.3 0-1.3 1.5v1Q15.5 18 14 18',
+  backupDocument: 'M5 2h9l5 5v15H5ZM14 2v6h5M9 12h6M9 16h6',
+  cameraAdd: 'M13 5H9L7 8H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h15a2 2 0 0 0 2-2v-8M19 2v6m-3-3h6M15 14a3.5 3.5 0 1 1-7 0 3.5 3.5 0 1 1 7 0',
   devices: 'M12 17H2V4h17v4M5 20h6m-3-3v3M15 10h7v11h-7zM18 18.5h1',
   logoutDevices: 'M10 17H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v1M6 20h3M14 9h6a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-6a2 2 0 0 1-2-2v-9a2 2 0 0 1 2-2M15 13l4 4m0-4-4 4',
   linkApple: 'M9.8 13.9a4.5 4.5 0 0 0 6.4 0l4-4a4.5 4.5 0 0 0-6.4-6.4L11.6 5.7M14.2 10.1a4.5 4.5 0 0 0-6.4 0l-4 4a4.5 4.5 0 0 0 6.4 6.4l2.2-2.2',
@@ -9,7 +15,7 @@ const ACTION_ICON_PATHS = {
   appLock: 'M12 2c3 2 6 3 9 3v6q0 7-9 11Q3 18 3 11V5q4.5 0 9-3ZM9 11h6v5H9zM10 11V9a2 2 0 0 1 4 0v2',
   sendCode: 'M2 10 22 2l-7 20-4-9-9-3ZM11 13 22 2',
   logout: 'M10 3H4v18h6M10 12h11m-5-5 5 5-5 5',
-  key: 'M14 12a5.5 5.5 0 1 0-2-2L3 19v3h4v-3h3v-3z',
+  key: 'M14 13a5.6 5.6 0 1 0-3-3L2 19v3h4v-3h3v-3h2z M17 7h.1',
   check: 'M5 12l4 4L19 6',
   decline: 'M5 5l14 14M19 5 5 19',
   cancel: 'M19 12H5m6-6-6 6 6 6',

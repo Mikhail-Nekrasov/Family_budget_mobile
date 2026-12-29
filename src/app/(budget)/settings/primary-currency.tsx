@@ -48,8 +48,8 @@ export default function PrimaryCurrencyScreen() {
         if (active) {
           setSelectedCurrency(currency);
         }
-      } catch (error) {
-        console.warn('Failed to load primary currency', error);
+      } catch {
+        if (__DEV__) console.warn('Failed to load primary currency');
 
         if (active) {
           setLoadFailed(true);
@@ -78,8 +78,8 @@ export default function PrimaryCurrencyScreen() {
     try {
       await setPrimaryCurrency(database, code);
       setSelectedCurrency(code);
-    } catch (error) {
-      console.warn('Failed to save primary currency', error);
+    } catch {
+      if (__DEV__) console.warn('Failed to save primary currency');
       showFormError(translations.settings.savePreferencesError);
     } finally {
       savingRef.current = false;

@@ -50,10 +50,10 @@ export function useFocusedList<Key extends string, Row>(
             return { ...current, [key]: { status: 'ready', rows } };
           });
         }
-      } catch (error) {
+      } catch {
         if (!active || revision.current !== startRevision) return;
 
-        console.warn('Failed to refresh list', key, error);
+        if (__DEV__) console.warn('Failed to refresh list');
         setCache((current) => current[key]
           ? current
           : { ...current, [key]: { status: 'error' } });
@@ -82,9 +82,9 @@ export function useFocusedList<Key extends string, Row>(
         ...current,
         [key]: { status: 'ready', rows },
       }));
-    }).catch((error) => {
+    }).catch(() => {
       if (active && !hasFocused.current) {
-        console.warn('Failed to preload list', key, error);
+        if (__DEV__) console.warn('Failed to preload list');
       }
     });
 

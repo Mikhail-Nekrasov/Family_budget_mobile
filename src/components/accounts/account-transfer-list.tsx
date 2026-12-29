@@ -226,31 +226,33 @@ export function AccountTransferList({
     shouldCancelWhenOutside: false,
     onActivate: ({ x, y }) => {
       'worklet';
-      const id = accountAt(frames.value, x, y + scrollY.value);
+      const positions = frames.get();
+      const contentY = y + scrollY.get();
+      const id = accountAt(positions, x, contentY);
       if (!id) return;
 
-      const frame = frames.value[id];
+      const frame = positions[id];
       point.set({ x, y });
       drag.set({
         id,
         frame,
         grabX: x - frame.x,
-        grabY: y + scrollY.value - frame.y,
+        grabY: contentY - frame.y,
       });
       scheduleOnRN(startTransfer, id);
     },
     onUpdate: ({ x, y }) => {
       'worklet';
-      if (drag.value) point.set({ x, y });
+      if (drag.get()) point.set({ x, y });
     },
     onDeactivate: ({ x, y, canceled }) => {
       'worklet';
-      const active = drag.value;
+      const active = drag.get();
       if (!active) return;
 
-      const destination = canceled || y < 0 || y >= viewportHeight.value
+      const destination = canceled || y < 0 || y >= viewportHeight.get()
         ? null
-        : accountAt(frames.value, x, y + scrollY.value);
+        : accountAt(frames.get(), x, y + scrollY.get());
       drag.set(null);
       scheduleOnRN(finishTransfer, active.id, destination === active.id ? null : destination);
     },

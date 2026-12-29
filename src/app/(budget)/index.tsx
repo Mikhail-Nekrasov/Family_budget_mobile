@@ -150,8 +150,8 @@ export default function HomeScreen() {
         setCategories(loadedCategories);
         setEntries(loadedEntries);
         setLoaded({ key: queryKey, status: 'ready' });
-      } catch (error) {
-        console.warn('Failed to load home data', error);
+      } catch {
+        if (__DEV__) console.warn('Failed to load home data');
 
         if (active) {
           setEntries([]);

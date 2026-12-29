@@ -83,8 +83,8 @@ export function AssignOwnerForm({ fromAccount }: { fromAccount: boolean }) {
           FROM (SELECT key FROM group_snapshot_cache, json_each(payload,'$.groups')
             WHERE json_extract(value,'$.source.group.id')=?) j WHERE id=1`, id);
         publishBudgetMutation(database);
-      } catch (error) {
-        console.warn('Failed to update group cache after group exit', error);
+      } catch {
+        if (__DEV__) console.warn('Failed to update group cache after group exit');
       }
       if (!task.visible() || fromAccount) void refreshDirectory();
       if (task.visible()) router.dismissTo(fromAccount ? '/settings/account' : '/groups');

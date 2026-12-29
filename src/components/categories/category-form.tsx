@@ -131,7 +131,7 @@ export function CategoryForm({
           setCanDelete(allowed);
         }
       })
-      .catch((error) => console.warn('Failed to check category usage', error));
+      .catch(() => { if (__DEV__) console.warn('Failed to check category usage'); });
     return () => { active = false; };
   }, [database, category]);
   const colors = useThemeColors();
@@ -195,8 +195,8 @@ export function CategoryForm({
             iconKey,
             iconColor,
           });
-    } catch (error) {
-      console.warn('Failed to save category', error);
+    } catch {
+      if (__DEV__) console.warn('Failed to save category');
 
       showFormError(translations.categories.saveCategoryError);
       return;
@@ -218,7 +218,7 @@ export function CategoryForm({
     try {
       await deleteLocalCategory(database, category.syncId);
     } catch (error) {
-      console.warn('Failed to delete category', error);
+      if (__DEV__) console.warn('Failed to delete category');
       if (error instanceof CategoryInUseError) {
         setCanDelete(false);
         showFormError(translations.categories.categoryInUse);

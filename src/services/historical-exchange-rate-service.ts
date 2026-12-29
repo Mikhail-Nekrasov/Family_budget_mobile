@@ -127,8 +127,8 @@ export async function refreshHistoricalRates(
         if (isActive()) {
           await onUpdated();
         }
-      } catch (error) {
-        console.warn(`Historical rates unavailable for ${date}`, error);
+      } catch {
+        if (__DEV__) console.warn('Historical rates unavailable');
       } finally {
         if (inFlight.get(key) === task) {
           inFlight.delete(key);

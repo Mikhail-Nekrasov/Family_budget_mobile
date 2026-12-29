@@ -15,16 +15,8 @@ import { cropFrame } from '@/utils/avatar-photo';
 import { usePhotos } from './avatar-photos';
 import { PhotoMenu } from './photo-menu';
 import { Initials } from './user-avatar';
-import { requireOptionalNativeModule } from 'expo';
 
-type Photo = { uri: string; width: number; height: number };
-type Draft = Photo & { version: string };
-type Library = {
-  open: (id: string) => Promise<Photo | { fallback: true; reason?: string } | null>;
-  close: (id: string) => Promise<void>;
-};
-const library = Platform.OS === 'ios' ? requireOptionalNativeModule<Library>('BudgetPhotoPicker') : null;
-let sequence = 0;
+type Draft = { uri: string; width: number; height: number; version: string };
 
 function release(uri?: string) {
   if (!uri || !uri.startsWith(Paths.cache.uri.replace(/\/$/, '') + '/')) return;
@@ -49,8 +41,8 @@ function touch(event: GestureResponderEvent) {
   return { x: a.pageX, y: a.pageY, distance: b ? Math.hypot(a.pageX - b.pageX, a.pageY - b.pageY) : 0 };
 }
 
-function Crop({ draft, cancel, save, busy, ready, failed }: {
-  ready?: () => void; failed: () => void;
+function Crop({ draft, cancel, save, busy, failed }: {
+  failed: () => void;
   draft: Draft; cancel: () => void; busy: boolean;
   save: (crop: ReturnType<typeof cropFrame>['crop']) => void;
 }) {
@@ -84,7 +76,7 @@ function Crop({ draft, cancel, save, busy, ready, failed }: {
           {edge > 0 && <View style={{ width: edge, height: edge, alignSelf: 'center', borderRadius: edge / 2, overflow: 'hidden' }}
             onStartShouldSetResponder={() => true} onResponderTerminationRequest={() => false}
             onResponderGrant={event => { previous.current = touch(event); }} onResponderMove={move}>
-            <Image onLoad={ready} onError={failed} source={{ uri: draft.uri }} style={[view.style, { position: 'absolute' }]} resizeMode="stretch" />
+            <Image onError={failed} source={{ uri: draft.uri }} style={[view.style, { position: 'absolute' }]} resizeMode="stretch" />
           </View>}
         </View>
         <Text style={{ color: colors.textPrimary, textAlign: 'center' }}>{labels.hint}</Text>
@@ -105,75 +97,9 @@ export function AccountPhoto({ disabled }: { disabled: boolean }) {
   useEffect(() => () => release(draft?.uri), [draft]);
   const version = photos['u' + user?.userId]?.version ?? 'none';
 
-  const [nativeHost, setNativeHost] = useState(false);
-  const [session, setSession] = useState<string | null>(null);
-  const active = useRef<string | null>(null);
-  const shown = useRef<string | null>(null);
-  const afterDismiss = useRef<(() => void) | null>(null);
-
-  useEffect(() => () => {
-    const id = active.current;
-    active.current = null;
-    afterDismiss.current = null;
-    if (id) void library?.close(id);
-  }, []);
-
-  function startLibrary() {
-    if (__DEV__) console.log('[PhotoPicker] Native module:', !!library);
-    if (!library) { void pick(false); return; }
-    if (active.current || operation.busy) return;
-    const id = Date.now() + '-' + ++sequence;
-    active.current = id;
-    setNativeHost(true);
-    setSession(id);
-  }
-
-  function endLibrary(next?: () => void) {
-    const id = active.current;
-    if (!id) return;
-    active.current = null;
-    afterDismiss.current = next ?? null;
-    setSession(null);
-  }
-
-  async function showLibrary(id: string) {
-    if (!library || active.current !== id || shown.current === id) return;
-    shown.current = id;
-    const task = operation.begin();
-    if (!task) { endLibrary(); return; }
-    try {
-      const result = await library.open(id);
-      if (__DEV__) console.log('[PhotoPicker] Result:', !result ? 'cancelled' : 'fallback' in result ? 'fallback' : 'native');
-      if (!task.visible() || active.current !== id) {
-        if (result && 'uri' in result) release(result.uri);
-        await library.close(id);
-        if (active.current === id) endLibrary();
-        return;
-      }
-      if (!result) { endLibrary(); return; }
-      if ('fallback' in result) {
-        if (__DEV__) console.log('[PhotoPicker] Fallback reason:', result.reason ?? 'previous native build');
-        endLibrary(() => void pick(false));
-        return;
-      }
-      setDraft({ ...result, version });
-    } catch {
-      if (active.current === id) endLibrary(task.visible() ? () => Alert.alert(labels.error) : undefined);
-    } finally { task.finish(); }
-  }
-
-  function revealEditor(id: string) {
-    if (__DEV__) console.log('[PhotoPicker] Editor ready');
-    // Let React Native commit the image under Photos before starting dismissal.
-    requestAnimationFrame(() => requestAnimationFrame(() => {
-      if (active.current === id) void library?.close(id);
-    }));
-  }
-
   async function pick(camera: boolean) {
     const task = operation.begin();
     if (!task) return;
-    setNativeHost(false);
     try {
       const allowed = !camera || (await Picker.getCameraPermissionsAsync()).granted;
       if (!task.visible()) return;
@@ -205,10 +131,9 @@ export function AccountPhoto({ disabled }: { disabled: boolean }) {
       const jpeg = draft && crop ? await encode(draft, crop) : null;
       if (crop && (!jpeg || !task.visible())) return;
       await change(jpeg, draft?.version ?? version);
-      if (task.visible()) { endLibrary(); setDraft(null); }
+      if (task.visible()) setDraft(null);
     } catch (error) {
       if (task.visible()) {
-        endLibrary();
         setDraft(null);
         Alert.alert(error instanceof ApiError && error.status === 409 ? labels.conflict : labels.error);
       }
@@ -217,7 +142,6 @@ export function AccountPhoto({ disabled }: { disabled: boolean }) {
 
   function cancel() {
     operation.detach();
-    endLibrary();
     setDraft(null);
   }
 
@@ -232,28 +156,14 @@ export function AccountPhoto({ disabled }: { disabled: boolean }) {
     <Initials name={user?.username ?? ''} userId={user?.userId} size={108} />
     <View style={{ position: 'absolute', right: 0, bottom: 0 }}>
       <PhotoMenu disabled={disabled || !user} loading={operation.busy}
-        camera={() => void pick(true)} library={startLibrary}
+        camera={() => void pick(true)} library={() => void pick(false)}
         remove={version === 'none' ? undefined : confirmRemoval} />
     </View>
-    <Modal visible={!!session || !!draft} transparent={nativeHost} animationType={nativeHost ? 'none' : 'slide'}
-      onShow={session ? () => void showLibrary(session) : undefined}
-      onDismiss={() => {
-        const next = afterDismiss.current;
-        afterDismiss.current = null;
-        next?.();
-      }}
-      onRequestClose={cancel}>
-      {session && <View collapsable={false} pointerEvents="none" accessible={false}
-        testID={'budget-photo-host-' + session} style={{ position: 'absolute', width: 1, height: 1 }} />}
+    <Modal visible={!!draft} animationType="slide" onRequestClose={cancel}>
       {draft && <Crop draft={draft} cancel={cancel} save={crop => void commit(crop)} busy={operation.busy}
-        ready={session ? () => revealEditor(session) : undefined}
-        failed={async () => {
-          if (session) {
-            await library?.close(session);
-            if (active.current !== session) return;
-            endLibrary(() => Alert.alert(labels.error));
-          } else Alert.alert(labels.error);
+        failed={() => {
           setDraft(null);
+          Alert.alert(labels.error);
         }} />}
     </Modal>
   </View>;

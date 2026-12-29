@@ -374,8 +374,8 @@ export function EntryForm({
         );
 
         setStatus('ready');
-      } catch (error) {
-        console.warn('Failed to load entry options', error);
+      } catch {
+        if (__DEV__) console.warn('Failed to load entry options');
 
         if (active) {
           setStatus('error');
@@ -662,7 +662,7 @@ export function EntryForm({
         await createEntry(database, { ...input, timedSync: true });
       }
     } catch (error) {
-      console.warn('Failed to save entry', error);
+      if (__DEV__) console.warn('Failed to save entry');
 
       showFormError(sharedError(error, translations.entries.saveEntryError));
       return;
@@ -707,7 +707,7 @@ export function EntryForm({
         await deleteEntry(database, entry.syncId, true);
       }
     } catch (error) {
-      console.warn('Failed to delete entry', error);
+      if (__DEV__) console.warn('Failed to delete entry');
       showFormError(sharedError(error, translations.entries.deleteEntryError));
       return;
     } finally {
