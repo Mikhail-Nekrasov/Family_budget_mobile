@@ -98,7 +98,7 @@ export async function queueSyncUpdate(
         created_at = CASE WHEN operation = 'UPDATE' THEN strftime('%Y-%m-%dT%H:%M:%fZ', 'now') ELSE created_at END
         WHERE command_id = ?`,
       JSON.stringify(latest.operation === 'CREATE' ? {
-        ...createFields, ...payload, ...event, creationEventTime: previous.creationEventTime,
+        ...createFields, ...payload, ...event, backupImport: previous.backupImport, creationEventTime: previous.creationEventTime,
       } : {
         ...payload, ...event,
         conflictBase: previous.conflictBase,
@@ -267,7 +267,8 @@ export async function acknowledgeSyncCommand(
     );
     if (!command) return;
 
-    if (command.operation !== 'DELETE') {
+    if (command.operation !== 'DELETE' && !(command.entityType === 'TRANSFER'
+        && JSON.parse(command.payloadJson).historical === true)) {
       const serverEntity = acknowledgement.entity;
       if (!serverEntity || !Number.isSafeInteger(serverEntity.id) || serverEntity.id <= 0
         || !Number.isSafeInteger(serverEntity.version) || serverEntity.version < 0) {

@@ -21,6 +21,7 @@ export const fr: Messages = {
     same: 'Inchangés',
     changed: 'À remplacer',
     success: 'Données restaurées',
+    inconsistent: 'Les soldes de la sauvegarde ne correspondent pas aux opérations. Importation annulée',
     failed: 'Traitement impossible. Vérifiez le format du fichier et réessayez',
     stale: 'Données modifiées ou compte archivé. Vérifiez la synchronisation et rouvrez le fichier',
     partial: 'Budget restauré. Impossible de rétablir la langue ou la photo de profil',

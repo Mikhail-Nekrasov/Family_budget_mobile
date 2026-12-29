@@ -13,7 +13,7 @@ import type { SQLiteDatabase } from 'expo-sqlite';
 
 import { queueExistingLocalData } from './queue-existing-local-data';
 
-const DATABASE_VERSION = 33;
+const DATABASE_VERSION = 34;
 
 // The original account palette is needed for both color migrations.
 const LEGACY_ACCOUNT_ICON_COLOR_ROWS = [
@@ -652,6 +652,17 @@ export async function initializeDatabase(
 
     if (currentVersion < 33) {
       await database.execAsync('ALTER TABLE external_transfers ADD COLUMN participant_json TEXT');
+    }
+
+    if (currentVersion < 34) {
+      // Match the claim order exactly. Rowid breaks ties in each index.
+      await database.execAsync(`
+        CREATE INDEX IF NOT EXISTS idx_outbox_claim ON sync_outbox(
+          CASE WHEN attempts > 0 THEN 0 ELSE 1 END,
+          CASE WHEN operation = 'CREATE' AND entity_type IN ('ACCOUNT','CATEGORY') THEN 0 ELSE 1 END
+        ) WHERE conflict_json IS NULL;
+        CREATE INDEX IF NOT EXISTS idx_outbox_dependency ON sync_outbox(entity_type, entity_sync_id);
+      `);
     }
 
     await database.execAsync(

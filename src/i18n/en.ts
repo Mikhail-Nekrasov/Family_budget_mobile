@@ -20,6 +20,7 @@ export const en = {
     same: 'Unchanged',
     changed: 'Replace',
     success: 'Data restored',
+    inconsistent: 'Backup balances do not match the transactions. Import cancelled',
     failed: 'Could not process the file. Check its format and try again',
     stale: 'Data changed or an account is archived. Check sync and reopen the file',
     partial: 'Budget restored. Could not apply the language or profile photo',

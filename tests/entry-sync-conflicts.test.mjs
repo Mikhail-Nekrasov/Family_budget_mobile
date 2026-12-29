@@ -1075,3 +1075,33 @@ test('recovers a stored personal edit rejected for an open shared account and re
   assert.equal(pending(), 0);
   assert.equal((await getEntryBySyncId(database, first.syncId)).amountMinor, 3_000);
 });
+
+test('downloaded backup history is read-only and keeps the original instant and opening amount', async t => {
+  const { database, sqlite, account } = await createFixture(t);
+  const transfer = randomUUID();
+  const cursor = randomUUID();
+  sqlite.prepare('UPDATE sync_state SET initial_sync_complete=1,download_cursor=?').run(randomUUID());
+  const rows = [
+    { entityType: 'ACCOUNT', data: { id: 8, syncId: account.syncId, version: 1, name: account.name,
+      currencyCode: 'EUR', iconKey: 'cash', archivedAt: null, shared: false, amount: 62.5, description: null } },
+    { entityType: 'TRANSFER', data: { id: 9, syncId: transfer, version: 0, fromAccountOwned: true,
+      toAccountOwned: false, fromAccountSyncId: account.syncId, toAccountSyncId: null,
+      historyInstant: '2024-01-03T10:00:00+00:00', dateTime: '2024-01-03T10:00:00', description: null,
+      amount: 2.5, targetAmount: 2.5, crossBudget: true, readOnly: true } },
+  ];
+  globalThis.testEntryFetch = url => {
+    if (url.endsWith('/complete')) return new Response(null, { status: 204 });
+    if (url.endsWith('/sync/downloads')) return Response.json({ downloadId: cursor, itemCount: 2, mode: 'DELTA' });
+    return Response.json({ downloadId: cursor, mode: 'DELTA', nextAfter: null, nextCursor: cursor,
+      items: rows.map((r, i) => ({ ...r, position: i + 1, syncId: r.data.syncId, action: 'UPSERT' })) });
+  };
+  await downloadProfileBudgetChanges(database, {});
+  const [record] = await getTransferHistory(database, { accountSyncIds: [] });
+  assert.equal(record.syncId, transfer);
+  assert.equal(record.disclosedDirection, 'OUTGOING');
+  assert.equal(record.dateTime, '2024-01-03T10:00:00.000Z');
+  assert.equal(record.participant, undefined);
+  const saved = await getAccountBySyncId(database, account.syncId);
+  assert.equal(saved.openingBalanceMinor, 10000);
+  assert.equal(saved.balanceMinor, 6250);
+});

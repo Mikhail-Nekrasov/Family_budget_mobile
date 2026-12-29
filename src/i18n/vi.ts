@@ -21,6 +21,7 @@ export const vi: Messages = {
     same: 'Không đổi',
     changed: 'Thay thế',
     success: 'Đã khôi phục dữ liệu',
+    inconsistent: 'Số dư trong bản sao lưu không khớp với giao dịch. Đã hủy nhập',
     failed: 'Không thể xử lý tệp. Hãy kiểm tra định dạng và thử lại',
     stale: 'Dữ liệu đã thay đổi hoặc tài khoản đã lưu trữ. Hãy kiểm tra đồng bộ và mở lại tệp',
     partial: 'Đã khôi phục ngân sách. Không thể áp dụng ngôn ngữ hoặc ảnh hồ sơ',

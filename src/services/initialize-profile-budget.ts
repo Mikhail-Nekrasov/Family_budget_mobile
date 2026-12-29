@@ -241,7 +241,7 @@ function parseBudget(
         const delta = outgoing ? -amount : amount;
         account.activity += BigInt(delta);
         externalTransfers.push({ syncId: identity.syncId, accountId: account.syncId, delta,
-          date: transferDate(data.dateTime), description,
+          date: typeof data.historyInstant === 'string' ? new Date(data.historyInstant).toISOString() : transferDate(data.dateTime), description,
           participant: transferParticipant(data.participant, identity.version, account.syncId, outgoing) });
         continue;
       }

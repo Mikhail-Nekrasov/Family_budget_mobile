@@ -11,10 +11,15 @@ export const columns = {
 } as const;
 export type Row = { sync_id: string; [key: string]: string | number | null };
 export type Budget = Record<Table, Row[]>;
+export type Leg = { sync_id: string; account_sync_id: string; delta_minor: number; date_time: string; description: string | null };
+export class BackupBalanceError extends Error {
+  constructor() { super('Invalid budget backup: balance mismatch'); }
+}
+
 export type Backup = Budget & {
-  format: 'FamilyBudget'; version: 1; owner: string; created: string;
+  format: 'FamilyBudget'; version: 1 | 2; owner: string; created: string;
   settings: { currency: string; language: Language; photo: string | null };
-  balances: Record<string, number>; groups: unknown[]; external: { account_sync_id: string; delta_minor: number }[];
+  balances: Record<string, number>; groups: unknown[]; external: (Omit<Leg, 'sync_id'> & { sync_id?: string })[];
 };
 type Rules = {
   currency: (s: string) => boolean;
@@ -33,7 +38,7 @@ function label(value: unknown, length = 255): asserts value is string {
 
 export function parseBackup(text: string, rules: Rules): Backup {
   const data: Backup = JSON.parse(text);
-  ensure(data?.format === 'FamilyBudget' && data.version === 1 && Array.isArray(data.groups) && Array.isArray(data.external));
+  ensure(data?.format === 'FamilyBudget' && (data.version === 1 || data.version === 2) && Array.isArray(data.groups) && Array.isArray(data.external));
   label(data.owner, 128);
   ensure(typeof data.created === 'string' && new Date(data.created).toISOString() === data.created);
   const { currency, language, photo } = data.settings;
@@ -78,7 +83,7 @@ export function parseBackup(text: string, rules: Rules): Backup {
             label(name);
           }
         } else {
-          label(value);
+          label(value, key === 'icon_key' && table === 'accounts' ? 64 : 255);
           if (key.endsWith('currency_code')) ensure(rules.currency(value));
           if (key === 'type') ensure(value === 'EXPENSE' || value === 'INCOME');
           if (key === 'date_time') {
@@ -103,9 +108,28 @@ export function parseBackup(text: string, rules: Rules): Backup {
       }
     }
   }
-  for (const leg of data.external) {
-    ensure(leg && accounts.has(leg.account_sync_id) && Number.isSafeInteger(leg.delta_minor));
+  const totals = new Map(data.accounts.map(a => [a.sync_id, BigInt(Number(a.opening_balance_minor))]));
+  function add(id: string, amount: bigint) {
+    totals.set(id, totals.get(id)! + amount);
   }
+  for (const e of data.entries) add(String(e.account_sync_id), BigInt(Number(e.amount_minor)) * (e.type === 'EXPENSE' ? -1n : 1n));
+  for (const t of data.transfers) {
+    add(String(t.from_account_sync_id), -BigInt(Number(t.amount_minor)));
+    add(String(t.to_account_sync_id), BigInt(Number(t.target_amount_minor)));
+  }
+  const transferIds = new Set(data.transfers.map(t => t.sync_id));
+  for (const leg of data.external) {
+    ensure(leg && accounts.has(leg.account_sync_id) && Number.isSafeInteger(leg.delta_minor) && leg.delta_minor !== 0);
+    ensure(typeof leg.date_time === 'string' && new Date(leg.date_time).toISOString() === leg.date_time);
+    ensure(leg.description === null || (typeof leg.description === 'string' && leg.description.length <= 10000 && !leg.description.includes('\0')));
+    if (data.version === 2 || leg.sync_id !== undefined) {
+      ensure(typeof leg.sync_id === 'string' && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(leg.sync_id)
+        && !transferIds.has(leg.sync_id));
+      transferIds.add(leg.sync_id);
+    }
+    add(leg.account_sync_id, BigInt(leg.delta_minor));
+  }
+  for (const [id, value] of totals) if (value !== BigInt(data.balances[id])) throw new BackupBalanceError();
   return data;
 }
 
@@ -116,13 +140,6 @@ export async function planImport(file: Backup, target: string, local: Budget,
   digest: (value: string) => Promise<string>): Promise<Plan> {
   const mapped: Budget = { accounts: [], categories: [], entries: [], transfers: [] };
   const plan: Plan = { mapped, additions: [], conflicts: [], skipped: 0 };
-  // There is no group membership to replay in a new budget. Carry the personal
-  // legs into the initial amount of a newly created account exactly once.
-  const carry = new Map<string, bigint>();
-  for (const leg of file.external) {
-    const key = leg.account_sync_id;
-    carry.set(key, (carry.get(key) ?? 0n) + BigInt(leg.delta_minor));
-  }
   const defaults = new Map(local.categories.filter(r => r.default_key).map(r => [r.default_key, r.sync_id]));
   const refs = { accounts: new Map<string, string>(), categories: new Map<string, string>() };
   for (const table of tables) {
@@ -137,16 +154,6 @@ export async function planImport(file: Backup, target: string, local: Budget,
           const hex = await digest(JSON.stringify(['FamilyBudget/v1', file.owner, target, table, row.sync_id]));
           row.sync_id = [hex.slice(0, 8), hex.slice(8, 12), '8' + hex.slice(13, 16),
             'a' + hex.slice(17, 20), hex.slice(20, 32)].join('-');
-        }
-        if (table === 'accounts' && carry.has(source.sync_id)) {
-          const prior = existing.get(row.sync_id);
-          const initial = BigInt(Number(source.opening_balance_minor));
-          const adjusted = Number(initial + (carry.get(source.sync_id) ?? 0n));
-          ensure(Number.isSafeInteger(adjusted));
-          // The original account already reflects live cross-budget movements.
-          // An account imported earlier has the adjusted, immutable opening amount.
-          if (!prior || prior.opening_balance_minor === adjusted) row.opening_balance_minor = adjusted;
-          else ensure(file.owner === target);
         }
         if (table === 'accounts' || table === 'categories') refs[table].set(source.sync_id, row.sync_id);
         for (const key of columns[table]) {

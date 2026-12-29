@@ -21,6 +21,7 @@ export const fi: Messages = {
     same: 'Ennallaan',
     changed: 'Korvattavat',
     success: 'Tiedot palautettu',
+    inconsistent: 'Varmuuskopion saldot eivät vastaa tapahtumia. Tuonti peruutettiin',
     failed: 'Tiedostoa ei voitu käsitellä. Tarkista muoto ja yritä uudelleen',
     stale: 'Tiedot muuttuivat tai tili on arkistoitu. Tarkista synkronointi ja avaa tiedosto uudelleen',
     partial: 'Budjetti palautettu. Kieltä tai profiilikuvaa ei voitu palauttaa',

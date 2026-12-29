@@ -8,7 +8,7 @@ import { runBudgetMutation } from '@/database/budget-mutation';
 import { languages, type Language } from '@/i18n/languages';
 import { markPreferenceOrderChanged } from '@/services/budget-preferences';
 import { balanceChanges, columns, parseBackup, planImport, tables,
-  type Backup, type Budget, type Change, type Row, type Table } from '@/services/budget-backup';
+  type Backup, type Leg, type Budget, type Change, type Row, type Table } from '@/services/budget-backup';
 import { readGroupCache } from '@/services/group-snapshot-cache';
 import type { ImportChoice } from '@/services/import-decisions';
 import { isEntryDateAllowed } from '@/utils/entry-period';
@@ -28,9 +28,13 @@ async function readPersonal(db: SQLiteDatabase) {
   return personal;
 }
 
+function legs(db: SQLiteDatabase) {
+  return db.getAllAsync<Leg>('SELECT sync_id, account_sync_id, delta_minor, date_time, description FROM external_transfers ORDER BY date_time, sync_id');
+}
+
 async function snapshot(db: SQLiteDatabase) {
-  let data: Budget | undefined;
-  await db.withExclusiveTransactionAsync(async tx => { data = await readPersonal(tx); });
+  let data: { personal: Budget; history: Leg[] } | undefined;
+  await db.withExclusiveTransactionAsync(async tx => { data = { personal: await readPersonal(tx), history: await legs(tx) }; });
   if (!data) throw new Error('Empty snapshot');
   return data;
 }
@@ -74,9 +78,8 @@ async function readExport(db: SQLiteDatabase, owner: string, language: Language,
         ({ name, currencyCode, amount, direction })),
     })) ?? [],
   }));
-  const external = await db.getAllAsync<{ account_sync_id: string; delta_minor: number; date_time: string; description: string | null }>(
-    'SELECT account_sync_id, delta_minor, date_time, description FROM external_transfers ORDER BY date_time');
-  return { ...personal, balances, format: 'FamilyBudget', version: 1, owner, created: new Date().toISOString(),
+  const external = await legs(db);
+  return { ...personal, balances, format: 'FamilyBudget', version: 2, owner, created: new Date().toISOString(),
     settings: { currency: await getPrimaryCurrency(db), language, photo }, groups, external } satisfies Backup;
 }
 
@@ -90,9 +93,43 @@ export async function exportBudget(db: SQLiteDatabase, owner: string, language: 
 
 export async function previewBudget(db: SQLiteDatabase, owner: string, raw: string) {
   const file = parseBackup(raw, rules);
-  const current = await snapshot(db);
+  const { personal: current, history } = await snapshot(db);
   const plan = await planImport(file, owner, current, value => digestStringAsync(CryptoDigestAlgorithm.SHA256, value));
-  return { file, current, owner, plan };
+  const accounts = new Map(file.accounts.map((a, i) => [a.sync_id, plan.mapped.accounts[i].sync_id]));
+  const known = new Map(history.map(l => [l.sync_id, l]));
+  const personalIds = new Set([...current.transfers, ...plan.mapped.transfers].map(t => t.sync_id));
+  if (history.some(l => personalIds.has(l.sync_id))) throw new StaleBackup();
+  const incoming: Leg[] = [];
+  const signature = (l: Omit<Leg, 'sync_id'>) => JSON.stringify([l.account_sync_id, l.date_time, l.delta_minor, l.description]);
+  const legacy = new Map<string, number>();
+  for (const l of history) legacy.set(signature(l), (legacy.get(signature(l)) ?? 0) + 1);
+  const copies = new Map<string, number>();
+  for (const source of file.external) {
+    const account = accounts.get(source.account_sync_id);
+    if (!account) throw new StaleBackup();
+    const key = signature({ ...source, account_sync_id: account });
+    const ordinal = (copies.get(key) ?? 0) + 1;
+    copies.set(key, ordinal);
+    if (!source.sync_id && ordinal <= (legacy.get(key) ?? 0)) { plan.skipped++; continue; }
+    const derived = async (seed: string) => {
+      const h = await digestStringAsync(CryptoDigestAlgorithm.SHA256, seed);
+      return [h.slice(0,8), h.slice(8,12), '8' + h.slice(13,16), 'a' + h.slice(17,20), h.slice(20,32)].join('-');
+    };
+    const oldId = await derived(JSON.stringify(['legacy-leg', file.owner, owner, key, ordinal]));
+    const id = !source.sync_id ? oldId : file.owner === owner ? source.sync_id
+      : await derived(JSON.stringify(['history', file.owner, owner, source.sync_id]));
+    if (personalIds.has(id)) throw new StaleBackup();
+    const existing = known.get(id) ?? known.get(oldId);
+    if (existing) {
+      if (signature(existing) !== key) throw new StaleBackup();
+      plan.skipped++;
+      continue;
+    }
+    const leg = { ...source, sync_id: id, account_sync_id: account };
+    incoming.push(leg);
+    known.set(id, leg);
+  }
+  return { file, current, owner, plan, history, incoming };
 }
 export type Preview = Awaited<ReturnType<typeof previewBudget>>;
 
@@ -126,7 +163,7 @@ async function writeRow(db: SQLiteDatabase, { table, incoming: row, current }: C
     if (table === 'categories') await db.runAsync(
       'UPDATE categories SET sort_order = (SELECT COALESCE(MAX(sort_order),-1)+1 FROM categories WHERE type=? AND sync_id<>?) WHERE sync_id=?',
       row.type, syncId, syncId);
-    await enqueueSyncCommand(db, { ...identity, operation: 'CREATE', payload: fields, expectedServerVersion: null });
+    await enqueueSyncCommand(db, { ...identity, operation: 'CREATE', payload: { ...fields, backupImport: true }, expectedServerVersion: null });
     return;
   }
   const meta = await db.getFirstAsync<{ serverId: number | null; serverVersion: number | null }>(
@@ -148,6 +185,10 @@ export async function restoreBudget(db: SQLiteDatabase, preview: Preview, choice
   if (choices.length !== plan.conflicts.length) throw new Error('Incomplete decisions');
   const changes = [...plan.additions, ...plan.conflicts.filter((_, i) => choices[i] === 'file')];
   const deltas = balanceChanges(changes);
+  for (const leg of preview.incoming) {
+    const id = leg.account_sync_id;
+    deltas.set(id, (deltas.get(id) ?? 0n) + BigInt(leg.delta_minor));
+  }
   const reorder = (table: 'accounts' | 'categories') => {
     const ids = new Set([...plan.mapped[table], ...current[table]].map(r => r.sync_id));
     return Array.from(ids);
@@ -155,7 +196,7 @@ export async function restoreBudget(db: SQLiteDatabase, preview: Preview, choice
   const orderChanged = (table: 'accounts' | 'categories') => preferences &&
     reorder(table).some((id, index) => id !== current[table][index]?.sync_id);
   await runBudgetMutation(db, async tx => {
-    if (!active() || JSON.stringify(current) !== JSON.stringify(await readPersonal(tx))) throw new StaleBackup();
+    if (!active() || JSON.stringify(preview.history) !== JSON.stringify(await legs(tx)) || JSON.stringify(current) !== JSON.stringify(await readPersonal(tx))) throw new StaleBackup();
     const pending = await tx.getAllAsync<{ kind: string; id: string }>(
       "SELECT entity_type AS kind, entity_sync_id AS id FROM sync_outbox WHERE operation='DELETE' OR conflict_json IS NOT NULL");
     const blocked = new Set(pending.map(r => r.kind + r.id));
@@ -173,6 +214,16 @@ export async function restoreBudget(db: SQLiteDatabase, preview: Preview, choice
     }
     for (const table of tables) {
       for (const change of changes) if (change.table === table) await writeRow(tx, change);
+    }
+    const currencies = new Map(plan.mapped.accounts.map(a => [a.sync_id, a.currency_code]));
+    for (const leg of preview.incoming) {
+      if (blocked.has('TRANSFER' + leg.sync_id)) throw new StaleBackup();
+      await tx.runAsync('INSERT INTO external_transfers(sync_id,account_sync_id,delta_minor,date_time,description) VALUES(?,?,?,?,?)',
+        leg.sync_id, leg.account_sync_id, leg.delta_minor, leg.date_time, leg.description);
+      await enqueueSyncCommand(tx, { entityType: 'TRANSFER', entitySyncId: leg.sync_id, operation: 'CREATE',
+        expectedServerVersion: null, payload: { historical: true, syncId: leg.sync_id, accountSyncId: leg.account_sync_id,
+          currency: currencies.get(leg.account_sync_id), deltaMinor: leg.delta_minor,
+          dateTime: leg.date_time, description: leg.description } });
     }
     for (const [id, delta] of deltas) {
       const account = await tx.getFirstAsync<{ balance: number }>('SELECT balance_minor AS balance FROM accounts WHERE sync_id=?', id);

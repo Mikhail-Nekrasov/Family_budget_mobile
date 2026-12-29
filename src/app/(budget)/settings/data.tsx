@@ -17,6 +17,7 @@ import { useLanguage } from '@/hooks/use-language';
 import { usePendingSave } from '@/hooks/use-pending-save';
 import { useThemeColors } from '@/hooks/use-theme-colors';
 import { exportBudget, previewBudget, restoreBudget, StaleBackup, type Preview } from '@/repositories/backup-repository';
+import { BackupBalanceError } from '@/services/budget-backup';
 import { workbook } from '@/services/budget-workbook';
 import type { ImportChoice } from '@/services/import-decisions';
 
@@ -156,7 +157,7 @@ function DataManager({ owner, username, direct }: { owner: string; username: str
     } catch (error) {
       if (task.visible()) {
         if (error instanceof StaleBackup) reset();
-        setMessage(error instanceof StaleBackup ? d.stale : d.failed);
+        setMessage(error instanceof StaleBackup ? d.stale : error instanceof BackupBalanceError ? d.inconsistent : d.failed);
       }
     } finally { task.finish(); }
   }
@@ -200,7 +201,7 @@ function DataManager({ owner, username, direct }: { owner: string; username: str
               [t.entries.income, preview.file.entries.filter(r => r.type === 'INCOME').length],
               [t.transfers.transferHistory, preview.file.transfers.length],
               [t.groups.title, preview.file.groups.length], [d.external, preview.file.external.length],
-              [d.added, preview.plan.additions.length],
+              [d.added, preview.plan.additions.length + preview.incoming.length],
               [d.same, preview.plan.skipped + (page === 'review' ? choices.filter(c => c === 'current').length : 0)],
               page === 'preview' ? [t.importComparison.count, count] : [d.changed, choices.filter(c => c === 'file').length],
             ].map(([label, total]) => <View key={label} style={{ flexDirection: 'row', gap: 8 }}>

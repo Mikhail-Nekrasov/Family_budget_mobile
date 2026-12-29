@@ -146,8 +146,9 @@ export function buildSyncCommandRequest(
   const syncId = readUuid(command.entitySyncId, 'entitySyncId');
 
   const payload = readObject(JSON.parse(command.payloadJson));
-  const timed = (entityType === 'ENTRY' || entityType === 'TRANSFER') && payload.queueEventTime === true;
-  const path = `/api/sync/${timed ? 'timed/' : ''}${SYNC_RESOURCE[entityType]}/${commandId}`;
+  const timed = !(payload.backupImport === true && operation === 'CREATE') && (entityType === 'ENTRY' || entityType === 'TRANSFER') && payload.queueEventTime === true;
+  const prefix = payload.backupImport === true && operation === 'CREATE' ? 'backup/' : timed ? 'timed/' : '';
+  const path = `/api/sync/${prefix}${SYNC_RESOURCE[entityType]}/${commandId}`;
   function mutation(endpoint: string, method: SyncCommandRequest['method'], fields: Record<string, BodyField>) {
     const built = request(endpoint, method, fields);
     if (!timed) return built;
@@ -163,6 +164,13 @@ export function buildSyncCommandRequest(
     throw new Error(`Sync API does not support ${entityType} ${operation}`);
   }
 
+  if (payload.historical === true && entityType === 'TRANSFER' && operation === 'CREATE') {
+    return request('/api/sync/backup/history/' + commandId, 'POST', {
+      syncId, accountSyncId: readUuid(payload.accountSyncId, 'accountSyncId'),
+      deltaMinor: readInteger(payload.deltaMinor, 'deltaMinor', -Number.MAX_SAFE_INTEGER),
+      currency: readText(payload, 'currency'), dateTime: readText(payload, 'dateTime'), description: readDescription(payload),
+    });
+  }
   const identity: Record<string, string | number> = { syncId };
   if (operation !== 'CREATE') {
     identity.expectedVersion = readInteger(command.expectedServerVersion, 'expectedVersion', 0);

@@ -21,6 +21,7 @@ export const es: Messages = {
     same: 'Sin cambios',
     changed: 'Reemplazar',
     success: 'Datos restaurados',
+    inconsistent: 'Los saldos de la copia no coinciden con las operaciones. Importación cancelada',
     failed: 'No se pudo procesar el archivo. Comprueba el formato e inténtalo de nuevo',
     stale: 'Los datos cambiaron o hay una cuenta archivada. Revisa la sincronización y vuelve a abrir el archivo',
     partial: 'Presupuesto restaurado. No se pudo aplicar el idioma o la foto de perfil',
