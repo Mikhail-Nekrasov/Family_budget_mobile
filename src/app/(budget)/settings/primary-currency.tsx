@@ -1,3 +1,4 @@
+import { InfoMessage } from '@/components/info-message';
 import { useThemeColors } from '@/hooks/use-theme-colors';
 import { useSQLiteContext } from 'expo-sqlite';
 import { useEffect, useRef, useState } from 'react';
@@ -97,19 +98,10 @@ export default function PrimaryCurrencyScreen() {
           automaticallyAdjustsScrollIndicatorInsets={false}
           contentInsetAdjustmentBehavior="never"
           contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + 20 }]}>
-          <Text
-            style={[
-              styles.sectionTitle,
-              { color: colors.textPrimary },
-            ]}
-          >
-            {translations.settings.primaryCurrency}
-          </Text>
-
           {loadFailed ? (
-            <Text style={{ color: colors.textPrimary }}>
+            <InfoMessage tone="error">
               {translations.settings.loadPreferencesError}
-            </Text>
+            </InfoMessage>
           ) : selectedCurrency === null ? (
             <ActivityIndicator
               color={colors.textPrimary}
@@ -194,10 +186,6 @@ const styles = StyleSheet.create({
   content: {
     padding: 20,
     gap: 16,
-  },
-  sectionTitle: {
-    fontSize: 18,
-    fontWeight: '600',
   },
   options: {
     gap: 10,

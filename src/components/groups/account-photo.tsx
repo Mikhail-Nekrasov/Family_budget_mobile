@@ -1,3 +1,4 @@
+import { InfoMessage } from '@/components/info-message';
 import { File, Paths } from 'expo-file-system';
 import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
 import * as Picker from 'expo-image-picker';
@@ -5,7 +6,6 @@ import { useEffect, useRef, useState } from 'react';
 import { Alert, Image, Modal, Platform, Text, View, type GestureResponderEvent } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { ApiError } from '@/api/api-error';
 import { AppButton } from '@/components/app-button';
 import { useBudgetAuth } from '@/components/budget-auth';
 import { useLanguage } from '@/hooks/use-language';
@@ -79,7 +79,7 @@ function Crop({ draft, cancel, save, busy, failed }: {
             <Image onError={failed} source={{ uri: draft.uri }} style={[view.style, { position: 'absolute' }]} resizeMode="stretch" />
           </View>}
         </View>
-        <Text style={{ color: colors.textPrimary, textAlign: 'center' }}>{labels.hint}</Text>
+        <InfoMessage>{labels.hint}</InfoMessage>
         <AppButton nativeGlass variant="primary" rightIcon="check" title={labels.save} loading={busy}
           disabled={busy || !edge} onPress={() => save(view.crop)} />
         <AppButton nativeGlass rightIcon="cancel" title={labels.cancel} onPress={cancel} />
@@ -90,8 +90,9 @@ function Crop({ draft, cancel, save, busy, failed }: {
 
 export function AccountPhoto({ disabled }: { disabled: boolean }) {
   const { user } = useBudgetAuth();
-  const { photos, change } = usePhotos();
+  const { photos, change, ready, conflict, resolve } = usePhotos();
   const labels = useLanguage().translations.avatarPhoto;
+  const comparison = useLanguage().translations.synchronization.comparison;
   const operation = usePendingSave('avatar:' + user?.userId);
   const [draft, setDraft] = useState<Draft | null>(null);
   useEffect(() => () => release(draft?.uri), [draft]);
@@ -132,10 +133,10 @@ export function AccountPhoto({ disabled }: { disabled: boolean }) {
       if (crop && (!jpeg || !task.visible())) return;
       await change(jpeg, draft?.version ?? version);
       if (task.visible()) setDraft(null);
-    } catch (error) {
+    } catch {
       if (task.visible()) {
         setDraft(null);
-        Alert.alert(error instanceof ApiError && error.status === 409 ? labels.conflict : labels.error);
+        Alert.alert(labels.error);
       }
     } finally { task.finish(); }
   }
@@ -152,12 +153,21 @@ export function AccountPhoto({ disabled }: { disabled: boolean }) {
     ]);
   }
 
-  return <View style={{ width: 228, alignItems: 'center' }}>
+  async function choose(local: boolean) {
+    const task = operation.begin();
+    if (!task) return;
+    try { await resolve(local); }
+    catch { if (task.visible()) Alert.alert(comparison.failed); }
+    finally { task.finish(); }
+  }
+
+  return <>
+  <View style={{ width: 228, alignItems: 'center' }}>
     <Initials name={user?.username ?? ''} userId={user?.userId} size={108} />
     <View style={{ position: 'absolute', right: 0, bottom: 0 }}>
-      <PhotoMenu disabled={disabled || !user} loading={operation.busy}
+      <PhotoMenu disabled={disabled || !user || !ready || !!conflict} loading={operation.busy}
         camera={() => void pick(true)} library={() => void pick(false)}
-        remove={version === 'none' ? undefined : confirmRemoval} />
+        remove={photos['u' + user?.userId] ? confirmRemoval : undefined} />
     </View>
     <Modal visible={!!draft} animationType="slide" onRequestClose={cancel}>
       {draft && <Crop draft={draft} cancel={cancel} save={crop => void commit(crop)} busy={operation.busy}
@@ -166,5 +176,21 @@ export function AccountPhoto({ disabled }: { disabled: boolean }) {
           Alert.alert(labels.error);
         }} />}
     </Modal>
-  </View>;
+  </View>
+  {conflict && <View style={{ alignSelf: 'stretch', gap: 12 }}>
+    <InfoMessage>{`${labels.title} · ${comparison.choose}`}</InfoMessage>
+    <View style={{ flexDirection: 'row', gap: 12 }}>
+      {[true, false].map(local => (
+        <View key={String(local)} style={{ flex: 1, gap: 8 }}>
+          <View style={{ alignItems: 'center' }}>
+            <Initials name={user?.username ?? ''} userId={user?.userId} size={64}
+              photo={(local ? conflict.local : conflict.server)?.image ?? ''} />
+          </View>
+          <AppButton nativeGlass title={local ? comparison.chooseLocal : comparison.chooseServer}
+            disabled={disabled || operation.busy} onPress={() => void choose(local)} />
+        </View>
+      ))}
+    </View>
+  </View>}
+  </>;
 }

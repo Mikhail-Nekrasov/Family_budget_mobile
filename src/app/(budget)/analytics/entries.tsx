@@ -1,3 +1,4 @@
+import { InfoMessage } from '@/components/info-message';
 import { parseSummarySelection, type SummarySelection } from '@/services/summary-selection';
 import { FormScreen } from '@/components/form-screen';
 import { useThemeColors } from '@/hooks/use-theme-colors';
@@ -48,7 +49,7 @@ export default function AnalyticsEntriesRoute() {
     return (
       <ScreenBackground>
         <Stack.Screen options={{ title: translations.navigation.analytics }} />
-        <Text style={styles.empty}>{translations.entries.loadEntriesError}</Text>
+        <InfoMessage tone="error">{translations.entries.loadEntriesError}</InfoMessage>
       </ScreenBackground>
     );
   }
@@ -88,9 +89,9 @@ function CategoryEntries({ categoryId, period, type, accountIds, selection }: { 
           contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + 20 }]}
           ListHeaderComponent={<Text accessibilityRole="header" style={[styles.title, { color: text }]}>{title}</Text>}
           ListEmptyComponent={loading ? <ActivityIndicator color={text} /> : (
-            <Text style={[styles.empty, { color: text }]}>
+            <InfoMessage tone={failed ? 'error' : 'info'}>
               {failed ? translations.entries.loadEntriesError : translations.periods.noEntriesInPeriod}
-            </Text>
+            </InfoMessage>
           )}
           renderItem={({ item }) => {
             const account = accounts.get(item.accountSyncId);
@@ -151,5 +152,4 @@ const styles = StyleSheet.create({
   screen: { flex: 1 },
   content: { paddingHorizontal: 16, paddingTop: 16, paddingBottom: 20, gap: 8 },
   title: { fontSize: 20, fontWeight: '600', marginBottom: 6 },
-  empty: { padding: 16, textAlign: 'center' },
 });

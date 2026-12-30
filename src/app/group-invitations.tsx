@@ -1,3 +1,4 @@
+import { InfoMessage } from '@/components/info-message';
 import { usePendingSave } from '@/hooks/use-pending-save';
 import { useOffline } from '@/hooks/use-offline';
 import { useBudgetSyncStatus } from '@/hooks/use-budget-download-revision';
@@ -118,7 +119,7 @@ export default function GroupInvitationScreen() {
               )}
             </View>}
             <View style={styles.actions}>
-              {failed && <Text accessibilityRole="alert" style={{ color: colors.danger }}>{labels.answerError}</Text>}
+              {failed && <InfoMessage tone="error">{labels.answerError}</InfoMessage>}
               <AppButton title={request ? labels.inviteLinks.approve : labels.accept} nativeGlass variant="primary" rightIcon="check" loading={responding === 'accept'} disabled={offline || busy}
                 onPress={() => { void answer('accept'); }} />
               <AppButton title={labels.decline} rightIcon="decline" nativeGlass loading={responding === 'decline'} disabled={offline || busy}
@@ -142,8 +143,8 @@ export default function GroupInvitationScreen() {
                 members={[{ username: link.username ?? '', requestId: link.id, userId: link.applicant }]} iconKey={link.iconKey} iconColor={link.iconColor}
                 onPress={() => { setFailed(false); selectRequest(link.id); }} />
             ))}
-            {!inboxCount && inboxReady && !loadFailed && <Text style={{ color: colors.textSecondary }}>{labels.noInvitations}</Text>}
-            {(loadFailed || (offline && !inboxReady)) && <Text accessibilityRole="alert" style={{ color: colors.danger }}>{labels.invitationLoadError}</Text>}
+            {!inboxCount && inboxReady && !loadFailed && <InfoMessage>{labels.noInvitations}</InfoMessage>}
+            {(loadFailed || (offline && !inboxReady)) && <InfoMessage tone={offline ? 'info' : 'error'}>{labels.invitationLoadError}</InfoMessage>}
           </ScrollView>
         )}
       </SafeAreaView>

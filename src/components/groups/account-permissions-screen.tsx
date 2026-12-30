@@ -1,3 +1,4 @@
+import { InfoMessage } from '@/components/info-message';
 import { usePendingSave } from '@/hooks/use-pending-save';
 import { showAlert } from '@/components/show-alert';
 import { useOffline } from '@/hooks/use-offline';
@@ -211,7 +212,7 @@ export function AccountPermissionsScreen({ groupId, accountId, accountName, incl
                 onValueChange={toggleHistory} />
             </View>
           </>}
-          {error && <Text accessibilityRole="alert" style={{ color: colors.danger }}>{translations.groups.permissionsError}</Text>}
+          {error && <InfoMessage tone="error">{translations.groups.permissionsError}</InfoMessage>}
           {(granted || !personalAccount) && groupId !== undefined && (
             <OperationPermissionsTable ready={ready} permissions={permissions}
               members={members.filter((member) => includeCurrentUser || String(member.userId) !== userId)}

@@ -1,3 +1,4 @@
+import { PickerCaption } from '@/components/picker-caption';
 import { FormScreen } from '@/components/form-screen';
 import { useThemeColors } from '@/hooks/use-theme-colors';
 import { useState, type ReactNode } from 'react';
@@ -320,14 +321,9 @@ export function CompactIconSelect({
             ) : (
               <ScreenBackground>
               <SafeAreaView style={styles.screen}>
-                <Text
-                  style={[
-                    styles.title,
-                    { color: palette.text },
-                  ]}
-                >
+                <PickerCaption variant="title" inset>
                   {title}
-                </Text>
+                </PickerCaption>
 
                 {pages ? (
                   <IconOptionPager
@@ -446,13 +442,6 @@ const styles = StyleSheet.create({
   more: {
     fontSize: 30,
     lineHeight: 34,
-  },
-  title: {
-    paddingHorizontal: 20,
-    paddingTop: 20,
-    paddingBottom: 12,
-    fontSize: 24,
-    fontWeight: '600',
   },
   grid: {
     paddingHorizontal: 16,

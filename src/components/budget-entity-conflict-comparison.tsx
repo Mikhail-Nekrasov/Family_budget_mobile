@@ -1,5 +1,6 @@
+import { InfoMessage } from '@/components/info-message';
 import { conflictDate } from '@/utils/conflict-date';
-import { Text, View } from 'react-native';
+import { View } from 'react-native';
 
 import { ConflictComparison } from '@/components/conflict-comparison';
 import { ConflictIconPreview } from '@/components/conflict-icon-preview';
@@ -72,7 +73,7 @@ ${transferDetails}` : ''}`}
         rows={different.map((field) => ({ label: text[field],
           local: display(field, 'local'), server: display(field, 'server') }))}
         canKeepLocal={conflict.canKeepLocal} onResolve={onResolve} />
-      {conflict.linkedLocally && <Text style={{ color }}>{text.linked}</Text>}
+      {conflict.linkedLocally && <InfoMessage tone="warning">{text.linked}</InfoMessage>}
     </View>
   );
 }

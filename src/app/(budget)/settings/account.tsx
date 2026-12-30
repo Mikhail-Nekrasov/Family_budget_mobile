@@ -1,10 +1,11 @@
+import { InfoMessage } from '@/components/info-message';
 import { useManualRefresh } from '@/hooks/use-manual-refresh';
 import { usePendingSave } from '@/hooks/use-pending-save';
 import { showAlert, wholeWords } from '@/components/show-alert';
 import { refreshAccount, useAccountProfile } from '@/api/account-profile';
 import { useFocusEffect, useLocalSearchParams, useNavigation, usePreventRemove, useRouter } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
-import { Image, Keyboard, Platform, Pressable, ScrollView, Switch, Text, TextInput, useWindowDimensions, View } from 'react-native';
+import { Image, Keyboard, Platform, Pressable, ScrollView, Switch, Text, useWindowDimensions, View } from 'react-native';
 import { deleteIntroLayout } from '@/utils/delete-intro-layout';
 import { getPandaFrame, SPLASH_FRAME } from '@/components/login-pandas';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -21,7 +22,8 @@ import { ThemedGlassView } from '@/components/themed-glass-view';
 import { useGroupDirectory } from '@/components/groups/group-directory';
 import { AccountPhoto } from '@/components/groups/account-photo';
 import { GroupCard } from '@/components/groups/group-card';
-import { PasswordField, Strength } from '@/components/password-fields';
+import { accountFieldStyle } from '@/utils/account-field';
+import { AccountInput, PasswordField, Strength } from '@/components/password-fields';
 import { ScreenBackground } from '@/components/screen-background';
 import { useLanguage } from '@/hooks/use-language';
 import { useOffline } from '@/hooks/use-offline';
@@ -311,6 +313,7 @@ function AccountFlow() {
   }
   usePreventRemove(deleting || page !== 'main', back);
   const length = Array.from(next).length;
+  const emailError = error === a.invalidEmail || error === a.emailUsed;
   const invalid = purpose === 'password' && (length < 8 || length > 128 || next !== confirmation || next === password);
   return <ScreenBackground>
     <FormHeader title={title} disabled={deleting} onBack={back}
@@ -335,16 +338,15 @@ function AccountFlow() {
       ) : <ScrollView key={page} style={{ flex: 1 }} automaticallyAdjustKeyboardInsets keyboardShouldPersistTaps="handled"
         contentContainerStyle={{ padding: 20, gap: 12 }}>
         {page === 'main' && <>
-          <View style={{ alignItems: 'center', gap: 20, marginBottom: 8 }}><AccountPhoto disabled={disabled} />
+          <View style={{ alignItems: 'center', gap: 20, marginBottom: 8 }}><AccountPhoto disabled={busy} />
             <Text style={{ color, fontWeight: '600', fontSize: 20 }}>{user?.username}</Text></View>
           <Text style={card}>{profile?.email ?? (profile ? s.needEmail : '—')}</Text>
-          <Text style={{ color, fontWeight: '600' }}>{a.methods}</Text>
           {(['password','email'] as const).map(item =>
             <AppButton key={item} nativeGlass rightIcon={item === 'password' ? 'key' : 'envelope'} title={labels[item]} disabled={disabled || !profile?.email || (!available && (item === 'email' ? profile.apple : profile.appleOnly))} onPress={() => begin(item)} />)}
           {available && profile && <AppButton nativeGlass rightIcon={profile.apple ? 'unlinkApple' : 'linkApple'} title={profile.apple ? a.unlinkApple : a.linkApple}
             disabled={disabled || !profile.email || (profile.apple && blocked)}
             onPress={() => profile.apple ? confirm(a.unlinkQuestion, () => manageApple('unlink')) : setPage('appleLink')} />}
-          {profile?.apple && blocked && <Text style={{ color }}>{a.unlinkHint}</Text>}
+          {profile?.apple && blocked && <InfoMessage>{a.unlinkHint}</InfoMessage>}
           <AppButton nativeGlass rightIcon="devices" title={s.devices} disabled={disabled || !profile} onPress={() => setPage('devices')} />
           {privacy && <AppButton nativeGlass rightIcon="appLock" disabled={busy} title={s.lock} onPress={() => setPage('lock')} />}
           <AppButton nativeGlass rightIcon="dataManagement" disabled={busy || !user} title={dataManagement.title}
@@ -386,43 +388,51 @@ function AccountFlow() {
           <AppButton nativeGlass title={s.archive} disabled={disabled} onPress={() => { setArchiveApproved(true); setPage('form'); }} />
         </>}
         {page === 'appleLink' && <>
-          <Text style={{ color }}>{a.applePassword}</Text>
-          <PasswordField label={s.current} value={password} change={setPassword} disabled={busy} current />
+          <InfoMessage>{a.applePassword}</InfoMessage>
+          <PasswordField label={s.current} value={password} invalid={error === a.wrongPassword}
+              change={value => { if (error === a.wrongPassword) setError(''); setPassword(value); }} disabled={busy} current />
           <AppButton nativeGlass variant="primary" loading={busy} rightIcon="linkApple" title={a.linkApple}
             disabled={disabled || !password} onPress={() => manageApple('link')} />
         </>}
         {(page === 'form' || (page === 'code' && purpose === 'password')) && (
           <View style={{ display: page === 'form' ? 'contents' : 'none' }}>
           {purpose === 'delete' && <Text android_hyphenationFrequency="none" style={card}>{wholeWords(s.warning)}</Text>}
-          {!!profile?.email && <TextInput accessibilityLabel={a.email} readOnly autoComplete="username"
-            keyboardType="email-address" autoCapitalize="none" autoCorrect={false} style={card} value={profile.email} />}
+          {!!profile?.email && <AccountInput accessibilityLabel={a.email} readOnly autoComplete="username"
+            keyboardType="email-address" autoCapitalize="none" autoCorrect={false} value={profile.email} />}
           {purpose === 'email' && (separateInputs && editor !== 'email' ? (
             <Pressable accessibilityRole="button" accessibilityLabel={s.newEmail}
+              style={[accountFieldStyle(c, { busy, invalid: emailError }), { justifyContent: 'center' }]}
               accessibilityValue={{ text: email }} disabled={busy} onPress={() => setEditor('email')}>
-              <Text numberOfLines={1} style={[card, { color: email ? color : c.textSecondary }]}>
+              <Text numberOfLines={1} style={{ fontSize: 16, color: email ? color : c.textSecondary }}>
                 {email || s.newEmail}
               </Text>
             </Pressable>
           ) : (
-            <TextInput key="new-email" value={email} accessibilityLabel={s.newEmail}
+            <AccountInput invalid={emailError} key="new-email" value={email} accessibilityLabel={s.newEmail}
               placeholder={s.newEmail} placeholderTextColor={c.textSecondary}
               keyboardType="email-address" autoComplete="email" autoFocus={separateInputs}
-              autoCapitalize="none" autoCorrect={false} style={card} editable={!busy}
+              autoCapitalize="none" autoCorrect={false} editable={!busy}
               onSubmitEditing={separateInputs ? () => setEditor('password') : undefined}
-              onChangeText={setEmail} />
+              onChangeText={value => { if (emailError) setError(''); setEmail(value); }} />
           ))}
           {!creation && !appleDelete && !appleEmail && (
-            <PasswordField label={s.current} value={password} change={setPassword} disabled={busy} current
+            <PasswordField label={s.current} value={password} invalid={error === a.wrongPassword}
+              change={value => { if (error === a.wrongPassword) setError(''); setPassword(value); }} disabled={busy} current
               activate={separateInputs && editor === 'email' ? () => setEditor('password') : undefined}
               autoFocus={separateInputs && editor === 'password'} />
           )}
           {purpose === 'password' && <>
-            <PasswordField label={s.newPassword} value={next} change={setNext} disabled={busy} />
+            <PasswordField label={s.newPassword} value={next}
+              invalid={length > 128 || (!!next && next === password) || [s.commonPassword, s.breached, s.different].includes(error)}
+              change={value => {
+                if ([s.commonPassword, s.breached, s.different].includes(error)) setError('');
+                setNext(value);
+              }} disabled={busy} />
             <Strength password={next} />
-            <PasswordField label={a.confirm} value={confirmation} change={setConfirmation} disabled={busy} />
-            {next !== '' && next === password && <Text style={{color}}>{s.different}</Text>}
-            {!!confirmation && confirmation !== next && <Text style={{color}}>{a.mismatch}</Text>}
-            {length > 128 && <Text style={{color}}>{a.passwordLength}</Text>}
+            <PasswordField invalid={!!confirmation && confirmation !== next} label={a.confirm} value={confirmation} change={setConfirmation} disabled={busy} />
+            {next !== '' && next === password && <Text style={{ color: c.danger }}>{s.different}</Text>}
+            {!!confirmation && confirmation !== next && <Text style={{ color: c.danger }}>{a.mismatch}</Text>}
+            {length > 128 && <Text style={{ color: c.danger }}>{a.passwordLength}</Text>}
           </>}
           {appleDelete ? (
             <AppButton nativeGlass variant="destructive" rightIcon="delete" title={s.remove} loading={busy}
@@ -441,17 +451,23 @@ function AccountFlow() {
         )}
         {page === 'code' && <>
           <Text style={card}>{purpose === 'newEmail' ? email : profile?.email}</Text>
-          <TextInput placeholder={a.verificationCode} placeholderTextColor={c.textSecondary} autoComplete="one-time-code"
-            keyboardType="number-pad" value={code} editable={!busy && !proof} style={card}
-            onChangeText={v => setCode(v.replace(/\D/g,'').slice(0,6))} />
+          <AccountInput accessibilityLabel={a.verificationCode} invalid={error === a.invalidCode} locked={!!proof}
+            placeholder={a.verificationCode} placeholderTextColor={c.textSecondary} autoComplete="one-time-code"
+            keyboardType="number-pad" value={code} editable={!busy && !proof}
+            onChangeText={value => {
+              if (error === a.invalidCode) setError('');
+              setCode(value.replace(/\D/g, '').slice(0, 6));
+            }} />
           <AppButton nativeGlass rightIcon={purpose === 'delete' ? 'delete' : undefined} variant={purpose === 'delete' ? 'destructive' : 'primary'} loading={busy}
             title={purpose === 'delete' ? s.remove : purpose === 'email' ? a.verifyCode : common.save}
             disabled={disabled || code.length !== 6} onPress={() => purpose === 'delete' ? confirm(s.warning,verify) : verify()} />
           <AppButton nativeGlass rightIcon="sendCode" title={a.resendCode} titleSuffix={wait ? String(wait) : undefined}
             disabled={disabled || wait > 0} onPress={send} />
         </>}
-        {page === 'main' && saved && !error && <Text accessibilityLiveRegion="polite" style={{color}}>{s.saved}</Text>}
-        {!!error && <Text accessibilityLiveRegion="polite" style={{color}}>{error}</Text>}
+        {page === 'main' && saved && !error && <InfoMessage tone="success">{s.saved}</InfoMessage>}
+        {!!error && (error === a.invalidEmail || error === a.mismatch || error === a.passwordLength || error === s.different
+          ? <Text accessibilityLiveRegion="polite" style={{ color: c.danger }}>{error}</Text>
+          : <InfoMessage tone={offline && error === a.serverUnavailable ? 'info' : 'error'}>{error}</InfoMessage>)}
       </ScrollView>}
       {page !== 'main' && <View style={{ paddingHorizontal: 20, paddingBottom: 12, gap: 12 }}>
         {page === 'deleteIntro' && <>

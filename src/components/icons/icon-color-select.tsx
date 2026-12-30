@@ -1,3 +1,4 @@
+import { PickerCaption } from '@/components/picker-caption';
 import { FormScreen } from '@/components/form-screen';
 import { useThemeColors } from '@/hooks/use-theme-colors';
 import { useState } from 'react';
@@ -101,7 +102,7 @@ export function IconColorSelect({ palette, value, onChange, disabled = false }: 
           <SafeAreaProvider style={[styles.screen, { backgroundColor: background }]}>
             <ScreenBackground>
               <SafeAreaView style={styles.screen}>
-                <Text style={[styles.title, { color: text }]}>{translations.icons.iconColor}</Text>
+                <PickerCaption variant="title" inset>{translations.icons.iconColor}</PickerCaption>
                 <ScrollView style={styles.screen} contentContainerStyle={styles.palette}>
                   {rows.map((row) => (
                     <View key={row[0]} style={styles.paletteRow}>
@@ -145,6 +146,5 @@ const styles = StyleSheet.create({
   more: { width: 30, height: 30, borderRadius: 15, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
   palette: { flexGrow: 1, paddingHorizontal: 20, paddingVertical: 8 },
   paletteRow: { flex: 1, flexDirection: 'row', minHeight: 48 },
-  title: { padding: 20, fontSize: 24, fontWeight: '600' },
   actions: { padding: 20, gap: 12 },
 });

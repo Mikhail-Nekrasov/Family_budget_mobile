@@ -1,3 +1,6 @@
+import { InfoMessage } from '@/components/info-message';
+import { useOffline } from '@/hooks/use-offline';
+import { syncMessage } from '@/utils/message-tone';
 import { useThemeColors } from '@/hooks/use-theme-colors';
 import { useRouter } from 'expo-router';
 import {
@@ -24,7 +27,10 @@ export default function SettingsScreen() {
   const { busy, error, text, user, needsSignIn, reauthenticate } = useBudgetAuth();
   const { locale, translations } = useLanguage();
   const sync = useBudgetSyncStatus();
-  const syncLabel = needsSignIn ? text.signInAgain : translations.synchronization.status[sync.phase];
+  const statusText = translations.synchronization.status;
+  const message = syncMessage(sync.phase, useOffline(), needsSignIn);
+  const syncLabel = needsSignIn ? text.signInAgain : sync.phase === 'synced' ? ''
+    : statusText[message.disconnected ? 'offline' : sync.phase];
   const checkedAt = sync.checkedAt === null ? null : new Intl.DateTimeFormat(locale, {
     hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
   }).format(sync.checkedAt);
@@ -139,9 +145,9 @@ export default function SettingsScreen() {
           </Pressable>
 
           {preferencesError && (
-            <Text style={{ color: colors.textPrimary }}>
+            <InfoMessage tone="error">
               {translations.settings.loadPreferencesError}
-            </Text>
+            </InfoMessage>
           )}
           {user && !needsSignIn && (
             <Pressable accessibilityRole="button"
@@ -162,20 +168,10 @@ export default function SettingsScreen() {
             </Pressable>
           )}
           {user && (
-            <View>
-              {/* Overlay the translated labels in one row so the tallest sets the height before paint. */}
-              <View pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants"
-                style={{ flexDirection: 'row', opacity: 0 }}>
-                {Object.entries(translations.synchronization.status).map(([phase, label]) =>
-                  phase !== 'synced' && <Text key={phase} style={{ width: '100%', marginRight: '-100%' }}>{label}</Text>
-                )}
-              </View>
-              {(needsSignIn || sync.phase !== 'synced') && (
-                <Text accessibilityLiveRegion="polite" style={[StyleSheet.absoluteFill, { color: colors.textSecondary }]}>
-                  {syncLabel}
-                </Text>
-              )}
-            </View>
+            <InfoMessage tone={message.tone} subdued={message.tone === 'info'}
+              reserve={[...Object.values(statusText), text.signInAgain]}>
+              {syncLabel}
+            </InfoMessage>
           )}
           {user && !needsSignIn && (
             <AppButton nativeGlass rightIcon="refreshClockwise" spinIcon loading={sync.manualRefreshing}
@@ -184,7 +180,7 @@ export default function SettingsScreen() {
           {needsSignIn && (
             <AppButton title={text.signInAgain} onPress={reauthenticate} disabled={busy} />
           )}
-          {error && <Text style={{ color: colors.textPrimary }}>{error}</Text>}
+          {error && <InfoMessage tone={error === text.offline ? 'info' : 'error'}>{error}</InfoMessage>}
         </ScrollView>
         <StartupEmptyLayout onLayout={markStartupLayout} />
       </SafeAreaView>

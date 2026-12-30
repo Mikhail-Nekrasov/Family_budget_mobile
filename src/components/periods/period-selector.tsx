@@ -1,3 +1,4 @@
+import { PickerCaption } from '@/components/picker-caption';
 import { FormScreen } from '@/components/form-screen';
 import { useThemeColors } from '@/hooks/use-theme-colors';
 import { useMemo, useState } from 'react';
@@ -209,6 +210,9 @@ const selectedMonth = Math.min(month, lastMonth);
     onApply(draft);
   }
 
+  const periodTitle = rangeOnly || type === 'SUMMARY' ? translations.periods.periodTitle
+    : type === 'TRANSFER' ? translations.periods.periodTransfersFor
+    : type === 'EXPENSE' ? translations.periods.periodExpensesFor : translations.periods.periodIncomeFor;
   const title = stage === 'day'
     ? translations.periods.periodDay
     : stage === 'week'
@@ -221,7 +225,7 @@ const selectedMonth = Math.min(month, lastMonth);
             ? translations.periods.periodMonth
             : stage === 'year'
               ? translations.periods.periodYear
-              : translations.periods.periodTitle;
+              : periodTitle;
 
   function formatDate(date: string): string {
     return formatCalendarDate(
@@ -233,7 +237,7 @@ const selectedMonth = Math.min(month, lastMonth);
   return (
     <ScreenBackground>
       <SafeAreaView style={styles.screen}>
-        <Text style={[styles.title, { color: colors.textPrimary }]}>{title}</Text>
+        <PickerCaption variant="title" inset>{title}</PickerCaption>
         {stage === 'month' || stage === 'year' ? (
           <View style={styles.wheels}>
             {stage === 'month' && (
@@ -269,12 +273,7 @@ const selectedMonth = Math.min(month, lastMonth);
             />
 
             {stage === 'week' && (
-              <Text
-                style={[
-                  styles.summary,
-                  { color: colors.textSecondary },
-                ]}
-              >
+              <PickerCaption variant="value">
                 {formatEntryPeriod(
                   {
                     kind: 'week',
@@ -283,18 +282,11 @@ const selectedMonth = Math.min(month, lastMonth);
                   locale,
                   translations.periods.periodAllTime,
                 )}
-              </Text>
+              </PickerCaption>
             )}
           </ScrollView>
         ) : (
           <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
-            {type !== 'SUMMARY' && (
-              <Text style={[styles.description, { color: colors.textPrimary }]}>
-                {type === 'TRANSFER'
-                  ? translations.periods.periodTransfersFor
-                  : type === 'EXPENSE' ? translations.periods.periodExpensesFor : translations.periods.periodIncomeFor}
-              </Text>
-            )}
             {!rangeOnly && modes.map((mode) => (
               <Pressable
                 key={mode.value}
@@ -323,7 +315,7 @@ const selectedMonth = Math.min(month, lastMonth);
                   styles.option,
                   {
                     backgroundColor: colors.surface,
-                    borderColor: draft.kind === mode.value ? colors.accent : colors.border,
+                    borderColor: draft.kind === mode.value ? colors.accent : colors.inputBorder,
                     opacity: pressed ? 0.75 : 1,
                   },
                 ]}
@@ -346,9 +338,9 @@ const selectedMonth = Math.min(month, lastMonth);
                 ))}
               </View>
             )}
-            <Text style={[styles.summary, { color: colors.textSecondary }]}>
+            <PickerCaption variant="value">
               {formatEntryPeriod(draft, locale, translations.periods.periodAllTime)}
-            </Text>
+            </PickerCaption>
             {rangeOnly && (
               <AppButton
                 title={translations.periods.periodAllTime}
@@ -386,20 +378,9 @@ const styles = StyleSheet.create({
   screen: {
     flex: 1,
   },
-  title: {
-    paddingHorizontal: 20,
-    paddingTop: 16,
-    paddingBottom: 8,
-    fontSize: 24,
-    fontWeight: '600',
-  },
   content: {
     padding: 20,
     gap: 12,
-  },
-  description: {
-    fontSize: 17,
-    marginBottom: 4,
   },
   option: {
     flexDirection: 'row',
@@ -418,10 +399,6 @@ const styles = StyleSheet.create({
   },
   dateFields: {
     gap: 10,
-  },
-  summary: {
-    fontSize: 16,
-    textAlign: 'center',
   },
   wheels: {
     flex: 1,

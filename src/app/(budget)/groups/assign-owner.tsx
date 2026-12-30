@@ -1,3 +1,4 @@
+import { InfoMessage } from '@/components/info-message';
 import { useGroupDirectory } from '@/components/groups/group-directory';
 import { usePendingSave } from '@/hooks/use-pending-save';
 import { showAlert } from '@/components/show-alert';
@@ -128,13 +129,13 @@ export function AssignOwnerForm({ fromAccount }: { fromAccount: boolean }) {
       <SafeAreaView edges={['left', 'right', 'bottom']} style={formStyles.screen}>
         <FormHeader title={`${labels.leave} ${name}`} onBack={() => { operation.detach(); router.back(); }} disabled={false} />
         <ScrollView contentContainerStyle={formStyles.content}>
-          {loaded && <Text style={{ color: colors.textPrimary }}>
+          {loaded && <InfoMessage tone="warning">
             {members.length === 0 ? labels.noSuccessor : members.some(member => member.eligible)
               ? labels.ownerCannotLeave : labels.premiumSuccessor}
-          </Text>}
+          </InfoMessage>}
           {failed && !loaded && <AppButton nativeGlass title={translations.auth.retry} disabled={offline}
             onPress={() => { setFailed(false); setAttempt(value => value + 1); }} />}
-          {failed && <Text accessibilityRole="alert" style={{ color: colors.danger }}>{labels.leaveError}</Text>}
+          {failed && <InfoMessage tone="error">{labels.leaveError}</InfoMessage>}
           {members.map((member) => (
             <Pressable key={member.userId} disabled={!member.eligible || busy} accessibilityRole="radio"
               accessibilityState={{ checked: selected === member.userId, disabled: !member.eligible || busy }}

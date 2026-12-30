@@ -1,3 +1,4 @@
+import { InfoMessage } from '@/components/info-message';
 import { useOffline } from '@/hooks/use-offline';
 import { type OperationPermissions, type SharedAccount } from '@/api/api-groups';
 import { displayedAccount, SharedAccountDetails } from '@/components/accounts/shared-account-details';
@@ -15,7 +16,6 @@ import {
   ActivityIndicator,
   Alert,
   StyleSheet,
-  Text,
   View,
 } from 'react-native';
 import ReorderableList, {
@@ -145,11 +145,11 @@ export default function AccountsScreen() {
       style={styles.loading}
     />
   ) : (
-    <Text style={[styles.message, { color: colors.textSecondary }]}>
+    <InfoMessage tone={status === 'error' ? 'error' : 'info'}>
       {status === 'error'
         ? translations.accounts.loadAccountsError
         : showArchived ? translations.accounts.noArchivedAccounts : translations.accounts.noAccounts}
-    </Text>
+    </InfoMessage>
   );
 
   function openAccount(account: Account) {
@@ -376,11 +376,6 @@ const styles = StyleSheet.create({
   },
   loading: {
     marginTop: 24,
-  },
-  message: {
-    marginTop: 24,
-    textAlign: 'center',
-    fontSize: 16,
   },
   toolbar: {
     paddingHorizontal: 20,

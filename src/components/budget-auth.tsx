@@ -1,3 +1,4 @@
+import { InfoMessage } from '@/components/info-message';
 import { consentRevoked, observeConsent } from '@/api/apple-consent';
 import { activateAccount, clearAccountProfile, warmAccount } from '@/api/account-profile';
 import { AppleButton, checkAppleAvailable, useAppleAvailable } from './apple-button';
@@ -6,15 +7,14 @@ import { addNetworkStateListener, getNetworkStateAsync } from 'expo-network';
 import { Image } from 'expo-image';
 import * as SplashScreen from 'expo-splash-screen';
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ComponentRef, type PropsWithChildren } from 'react';
-import { AppState, Keyboard, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View, useColorScheme, useWindowDimensions } from 'react-native';
+import { AppState, Keyboard, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, View, useColorScheme, useWindowDimensions } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
-import Svg, { Circle, Path } from 'react-native-svg';
 
 import {
   appleLogin, closeServerSession, confirmRegistration, ensureProfileSession, flushPendingRevocations, lockLocalProfile, logIn, openBudgetSession,
   checkErasedProfiles, finishErasure, recover, scheduleErasure, profileDatabaseName, readLocalProfile, requestRegistrationCode, verifyRegistrationCode, type AuthUser,
 } from '@/api/api-auth';
-import { PasswordField, Strength } from '@/components/password-fields';
+import { AccountInput, PasswordField, Strength } from '@/components/password-fields';
 import { ApiError } from '@/api/api-error';
 import { getPandaFrame, LOGIN_PANDAS, SPLASH_FRAME } from '@/components/login-pandas';
 import { AppButton } from '@/components/app-button';
@@ -497,7 +497,6 @@ function AuthScreen({ revoked, boot, retry, fixedUsername, cancel, submit, clear
     transform: [{ translateX: (pandaFrame.x + pandaFrame.width / 2 - SPLASH_FRAME.width / 2) * splashScale }],
   };
   const color = colors.textPrimary;
-  const borderColor = colors.inputBorder;
   const apple = useAppleAvailable();
   const [screen, setScreen] = useState<'appleName' | 'appleLink' | 'login' | 'email' | 'code' | 'details'>('login');
   const security = translations.security;
@@ -538,7 +537,6 @@ function AuthScreen({ revoked, boot, retry, fixedUsername, cancel, submit, clear
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [confirmation, setConfirmation] = useState('');
-  const [showPassword, setShowPassword] = useState(false);
 
   useEffect(() => {
     void SplashScreen.hideAsync().catch(() => undefined);
@@ -631,7 +629,6 @@ function AuthScreen({ revoked, boot, retry, fixedUsername, cancel, submit, clear
     setRegistered(false);
     setRecovered(false);
     setPassword('');
-    setShowPassword(false);
     setEmail(identifier.includes('@') ? identifier : '');
     open('email');
   }
@@ -651,28 +648,19 @@ function AuthScreen({ revoked, boot, retry, fixedUsername, cancel, submit, clear
 
   const passwordLength = Array.from(password).length;
   const invalidPasswordLength = password !== '' && (passwordLength < 8 || passwordLength > 128);
-  const inputStyle = [styles.input, { color, borderColor, backgroundColor: colors.surface }];
+  const passwordError = error === security.commonPassword || error === security.breached ||
+    error === security.different || error === text.passwordLength;
+  const loginError = error === text.invalidLogin || error === text.credentials;
   const showNameConflict = error === text.registrationConflict &&
     (screen === 'appleName' || (screen === 'details' && !reset));
   function editUsername(value: string) {
-    if (showNameConflict) clearError();
+    if (showNameConflict || error === security.invalidName) clearError();
     setUsername(value);
   }
-  // Both labels participate in layout so wrapping cannot shift the form.
   const nameHint = (
-    <View style={{ flexDirection: 'row', alignSelf: 'stretch' }}>
-      <Text accessible={!showNameConflict} accessibilityElementsHidden={showNameConflict}
-        importantForAccessibility={showNameConflict ? 'no' : 'auto'}
-        style={{ width: '100%', color: colors.textSecondary, opacity: showNameConflict ? 0 : 1 }}>
-        {text.usernameVisibility}
-      </Text>
-      <Text accessible={showNameConflict} accessibilityElementsHidden={!showNameConflict}
-        importantForAccessibility={showNameConflict ? 'auto' : 'no'}
-        accessibilityLiveRegion="polite"
-        style={{ width: '100%', marginLeft: '-100%', color: colors.danger, opacity: showNameConflict ? 1 : 0 }}>
-        {text.registrationConflict}
-      </Text>
-    </View>
+    <InfoMessage tone={showNameConflict ? 'error' : 'info'} reserve={[text.usernameVisibility, text.registrationConflict]}>
+      {showNameConflict ? text.registrationConflict : text.usernameVisibility}
+    </InfoMessage>
   );
   const credentialsLabel = fixedUsername === undefined ? text.loginIdentifier : text.username;
   const registrationTitle = screen === 'appleLink' ? text.linkApple : screen === 'appleName' ? text.finishRegistration : screen === 'email' ? (reset ? security.reset : text.register)
@@ -716,41 +704,26 @@ function AuthScreen({ revoked, boot, retry, fixedUsername, cancel, submit, clear
               </View>
               {boot === 'failed' ? (
                 <>
-                  <Text style={{ color }}>{text.storageError}</Text>
+                  <InfoMessage tone="error">{text.storageError}</InfoMessage>
                   <AppButton nativeGlass variant="primary" title={text.retry} onPress={retry} />
                 </>
               ) : Platform.OS === 'web' ? <Text style={{ color }}>{text.web}</Text> : (
                 <>
                   {screen === 'login' && (
                     <>
-                      <TextInput accessibilityLabel={credentialsLabel} placeholder={credentialsLabel}
+                      <AccountInput accessibilityLabel={credentialsLabel} placeholder={credentialsLabel}
                         placeholderTextColor={colors.textSecondary}
                         autoComplete="username" keyboardType="email-address" autoCapitalize="none" autoCorrect={false}
-                        editable={!busy && fixedUsername === undefined} value={identifier} onChangeText={setIdentifier} style={inputStyle} />
-                      <View style={[styles.input, styles.passwordField, { borderColor, backgroundColor: colors.surface }]}>
-                        <TextInput accessibilityLabel={text.password} placeholder={text.password}
-                          placeholderTextColor={colors.textSecondary} autoComplete="current-password"
-                          secureTextEntry={!showPassword} autoCapitalize="none" autoCorrect={false}
-                          editable={!busy} value={password} onChangeText={setPassword}
-                          style={[styles.passwordInput, { color }]} />
-                        <Pressable accessibilityRole="button"
-                          accessibilityLabel={showPassword ? text.hidePassword : text.showPassword}
-                          disabled={busy} onPress={() => setShowPassword((visible) => !visible)}
-                          style={styles.passwordToggle}>
-                          <Svg width={22} height={22} viewBox="0 0 24 24" fill="none"
-                            stroke={colors.textSecondary} strokeWidth={1.7} strokeLinecap="round" strokeLinejoin="round">
-                            <Path d="M2 12s3.6-6 10-6 10 6 10 6-3.6 6-10 6-10-6-10-6Z" />
-                            <Circle cx={12} cy={12} r={2.5} />
-                            {showPassword && <Path d="m3 3 18 18" />}
-                          </Svg>
-                        </Pressable>
-                      </View>
+                        editable={!busy && fixedUsername === undefined} value={identifier} locked={fixedUsername !== undefined}
+                        invalid={loginError} onChangeText={value => { if (loginError) clearError(); setIdentifier(value); }} />
+                      <PasswordField label={text.password} current disabled={busy} value={password}
+                        invalid={loginError} change={value => { if (loginError) clearError(); setPassword(value); }} />
                     </>
                   )}
                   {screen === 'email' && (
-                    <TextInput accessibilityLabel={text.email} placeholder={text.email} placeholderTextColor={colors.textSecondary}
+                    <AccountInput accessibilityLabel={text.email} invalid={error === text.invalidEmail} placeholder={text.email} placeholderTextColor={colors.textSecondary}
                       keyboardType="email-address" {...(Platform.OS === "ios" ? { textContentType: "emailAddress" as const } : { autoComplete: "email" as const })} autoCapitalize="none" autoCorrect={false}
-                      editable={!busy} value={email} style={inputStyle} onChangeText={(value) => {
+                      editable={!busy} value={email} onChangeText={(value) => {
                         if (value.trim().toLowerCase() !== email.trim().toLowerCase()) {
                           setChallengeId(null);
                           setVerificationToken(null);
@@ -762,43 +735,54 @@ function AuthScreen({ revoked, boot, retry, fixedUsername, cancel, submit, clear
                   )}
                   {screen === 'code' && (
                     <>
-                      <TextInput accessibilityLabel={text.email} value={email.trim()} editable={false} style={inputStyle} />
-                      <TextInput accessibilityLabel={text.verificationCode} placeholder={text.verificationCode}
+                      <AccountInput accessibilityLabel={text.email} value={email.trim()} editable={false} locked />
+                      <AccountInput accessibilityLabel={text.verificationCode} placeholder={text.verificationCode}
                         placeholderTextColor={colors.textSecondary} autoComplete="one-time-code" keyboardType="number-pad"
-                        editable={!busy && !verificationToken} value={code}
-                        onChangeText={(value) => setCode(value.replace(/[^0-9]/g, '').slice(0, 6))} style={inputStyle} />
+                        locked={!!verificationToken} invalid={error === text.invalidCode} editable={!busy && !verificationToken} value={code}
+                        onChangeText={value => {
+                          if (error === text.invalidCode) clearError();
+                          setCode(value.replace(/[^0-9]/g, '').slice(0, 6));
+                        }} />
                     </>
                   )}
                   {screen === 'appleName' && <>
-                    <TextInput accessibilityLabel={text.username} placeholder={text.username} placeholderTextColor={colors.textSecondary}
-                      textContentType="nickname" autoCapitalize="none" autoCorrect={false} editable={!busy} value={username} onChangeText={editUsername} style={inputStyle} />
+                    <AccountInput invalid={showNameConflict || error === security.invalidName} accessibilityLabel={text.username} placeholder={text.username} placeholderTextColor={colors.textSecondary}
+                      textContentType="nickname" autoCapitalize="none" autoCorrect={false} editable={!busy} value={username} onChangeText={editUsername} />
                     {nameHint}
                   </>}
                   {screen === 'appleLink' && <>
-                    <Text style={{ color }}>{text.applePassword}</Text>
-                    <PasswordField label={text.password} value={password} change={setPassword} disabled={busy} current />
+                    <InfoMessage>{text.applePassword}</InfoMessage>
+                    <PasswordField label={text.password} value={password} invalid={loginError}
+                      change={value => { if (loginError) clearError(); setPassword(value); }} disabled={busy} current />
                   </>}
                   {screen === 'details' && (
                     <>
-                      {!reset && <><TextInput accessibilityLabel={text.username} placeholder={text.username} placeholderTextColor={colors.textSecondary}
-                        textContentType="nickname" autoCapitalize="none" autoCorrect={false} editable={!busy} value={username} onChangeText={editUsername} style={inputStyle} />
+                      {!reset && <><AccountInput invalid={showNameConflict || error === security.invalidName} accessibilityLabel={text.username} placeholder={text.username} placeholderTextColor={colors.textSecondary}
+                        textContentType="nickname" autoCapitalize="none" autoCorrect={false} editable={!busy} value={username} onChangeText={editUsername} />
                       {nameHint}</>}
-                      <TextInput accessibilityLabel={text.email} readOnly autoComplete="username"
+                      <AccountInput accessibilityLabel={text.email} readOnly autoComplete="username"
                         keyboardType="email-address" autoCorrect={false} autoCapitalize="none"
-                        value={email.trim()} style={inputStyle} />
-                      <PasswordField label={reset ? security.newPassword : text.password} value={password} change={setPassword} disabled={busy} />
+                        value={email.trim()} />
+                      <PasswordField invalid={invalidPasswordLength || passwordError} label={reset ? security.newPassword : text.password}
+                        value={password} disabled={busy} change={value => {
+                          if (passwordError || error === text.mismatch) clearError();
+                          setPassword(value);
+                        }} />
                       <Strength password={password} />
-                      <PasswordField label={text.confirm} value={confirmation} change={setConfirmation} disabled={busy} />
-                      {reset && !!confirmation && password !== confirmation && <Text style={{color}}>{text.mismatch}</Text>}
-                      {invalidPasswordLength && <Text style={{ color: colors.textSecondary }}>{text.passwordLength}</Text>}
+                      <PasswordField invalid={!!confirmation && password !== confirmation} label={text.confirm} value={confirmation} disabled={busy}
+                        change={value => { if (error === text.mismatch) clearError(); setConfirmation(value); }} />
+                      {error !== text.mismatch && !!confirmation && password !== confirmation && <Text style={{ color: colors.danger }}>{text.mismatch}</Text>}
+                      {invalidPasswordLength && <Text style={{ color: colors.danger }}>{text.passwordLength}</Text>}
                     </>
                   )}
                   {screen === 'email' && verificationExpired && !error && (
-                    <Text accessibilityLiveRegion="polite" style={{ color }}>{text.verificationExpired}</Text>
+                    <InfoMessage tone="error">{text.verificationExpired}</InfoMessage>
                   )}
-                  {screen === 'login' && recovered && <Text style={{color}}>{security.changed}</Text>}
-                  {screen === 'login' && registered && <Text style={{ color }}>{text.registered}</Text>}
-                  {error && !showNameConflict && <Text accessibilityLiveRegion="polite" style={{ color }}>{error}</Text>}
+                  {screen === 'login' && recovered && <InfoMessage tone="success">{security.changed}</InfoMessage>}
+                  {screen === 'login' && registered && <InfoMessage tone="success">{text.registered}</InfoMessage>}
+                  {error && !showNameConflict && (error === text.invalidEmail || error === text.mismatch || error === text.passwordLength
+                    ? <Text accessibilityLiveRegion="polite" style={{ color: colors.danger }}>{error}</Text>
+                    : <InfoMessage tone={error === text.offline ? 'info' : 'error'}>{error}</InfoMessage>)}
                   {screen === 'login' && (
                     <>
                       <AppButton nativeGlass variant="primary" title={text.signIn} titleSuffix={wait ? Math.floor(wait/60) + ':' + String(wait%60).padStart(2,'0') : undefined} loading={busy}
@@ -815,7 +799,6 @@ function AuthScreen({ revoked, boot, retry, fixedUsername, cancel, submit, clear
                         <AppButton nativeGlass title={text.register} disabled={busy} onPress={() => {
                           setRegistered(false);
                           setPassword('');
-                          setShowPassword(false);
                           setRecovered(false);
                           open('email');
                         }} />
@@ -882,8 +865,4 @@ const styles = StyleSheet.create({
   wordmark: { width: '100%', maxWidth: 355, height: '100%' },
   wordmarkPressed: { opacity: 0.86 },
   title: { fontSize: 27, fontWeight: '700', textAlign: 'center' },
-  passwordField: { flexDirection: 'row', alignItems: 'center', paddingRight: 2 },
-  passwordInput: { flex: 1, minHeight: 50 },
-  passwordToggle: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
-  input: { minHeight: 52, paddingHorizontal: 14, borderRadius: 12, borderWidth: 1 },
 });

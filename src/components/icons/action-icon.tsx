@@ -30,6 +30,7 @@ const ACTION_ICON_PATHS = {
   toChart: 'M12 20V4m-7 7 7-7 7 7',
   refreshClockwise: 'M4 10a8 8 0 0 1 14-4L20 8m0-5v5h-5m5 6a8 8 0 0 1-14 4l-2-2m0 5v-5h5',
   dropdown: 'm6 9 6 6 6-6',
+  wifiOff: 'M2 3l20 18M2 9a15 15 0 0 1 4-2.6M10 5.3A15 15 0 0 1 22 9M5.5 12.5a10 10 0 0 1 4.2-2.2M15 10.5a10 10 0 0 1 3.5 2M9 16a5 5 0 0 1 6 0M12 19.5h.01',
   envelope: 'M3 5h18v14H3z m0 0 9 8 9-8',
   chest: 'M3 11h18v8H3zM3 11V9a4 4 0 0 1 4-4h10a4 4 0 0 1 4 4v2M10 10h4v4h-4z',
   calculator: 'M5 3h14v18H5zM8 7h8M8 11h1m6 0h1m-8 3h1m6 0h1m-8 3h1m6 0h1',

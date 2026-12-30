@@ -1,9 +1,10 @@
+import { InfoMessage } from '@/components/info-message';
 import { FormScreen } from '@/components/form-screen';
 import { useThemeColors } from '@/hooks/use-theme-colors';
 import { useFocusEffect } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
 import { useCallback, useRef, useState } from 'react';
-import { ActivityIndicator, FlatList, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, FlatList, StyleSheet, View } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 
 import { useBudgetDownloadRevision } from '@/hooks/use-budget-download-revision';
@@ -133,9 +134,9 @@ export default function TransferHistoryScreen() {
               style={styles.loading}
             />
           ) : (
-            <Text style={[styles.message, { color: palette.muted }]}>
+            <InfoMessage tone={status === 'error' || groupFailed ? 'error' : 'info'}>
               {status === 'error' || groupFailed ? translations.transfers.loadTransfersError : translations.transfers.noTransfersInPeriod}
-            </Text>
+            </InfoMessage>
           )}
         />
         <PeriodSelector
@@ -188,5 +189,4 @@ const styles = StyleSheet.create({
   filters: { paddingHorizontal: 20, paddingTop: 4 },
   content: { padding: 20, gap: 10 },
   loading: { marginTop: 24 },
-  message: { marginTop: 24, textAlign: 'center', fontSize: 16 },
 });

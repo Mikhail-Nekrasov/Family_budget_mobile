@@ -1,8 +1,9 @@
+import { InfoMessage } from '@/components/info-message';
 import { StartupEmptyLayout, useStartupScreenLayout } from '@/components/startup-layout';
 import { useOffline } from '@/hooks/use-offline';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback, useMemo, useState } from 'react';
-import { RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
 import ReorderableList, { useReorderableDrag } from 'react-native-reorderable-list';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
@@ -15,7 +16,6 @@ import { ScreenBackground } from '@/components/screen-background';
 import { ScreenTabs } from '@/components/screen-tabs';
 import { useReorderDraft } from '@/hooks/use-reorder-draft';
 import { useLanguage } from '@/hooks/use-language';
-import { useThemeColors } from '@/hooks/use-theme-colors';
 
 type GroupRow = GroupDirectoryItem & { syncId: string };
 
@@ -31,7 +31,6 @@ export default function GroupsScreen() {
   const { user, needsSignIn, withBudgetSession } = useBudgetAuth();
   const { translations } = useLanguage();
   const labels = translations.groups;
-  const colors = useThemeColors();
   const router = useRouter();
   const { tab: requestedTab, changed } =
     useLocalSearchParams<{ tab?: 'active' | 'archived'; changed?: string }>();
@@ -99,9 +98,9 @@ export default function GroupsScreen() {
           <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}
             contentInsetAdjustmentBehavior="never" keyboardShouldPersistTaps="handled"
             refreshControl={<RefreshControl refreshing={false} onRefresh={() => { void refresh(); }} />}>
-            {ready && visible.length === 0 && !loading && !failed && <Text style={[styles.empty, { color: colors.textSecondary }]}>
+            {ready && visible.length === 0 && !loading && !failed && <InfoMessage>
                 {tab === 'archived' ? labels.noArchived : labels.empty}
-              </Text>}
+              </InfoMessage>}
             {cards}
           </ScrollView>
         )}
@@ -118,10 +117,8 @@ export default function GroupsScreen() {
               }} />
           </View>
         )}
-        {orderError && <Text accessibilityRole="alert"
-          style={[styles.feedback, { color: colors.danger }]}>{labels.orderError}</Text>}
-        {(failed) && <Text accessibilityRole="alert"
-          style={[styles.feedback, { color: colors.danger }]}>{labels.error}</Text>}
+        {orderError && <InfoMessage style={{ marginHorizontal: 20, marginBottom: 8 }} tone="error">{labels.orderError}</InfoMessage>}
+        {(failed) && <InfoMessage style={{ marginHorizontal: 20, marginBottom: 8 }} tone={offline ? 'info' : 'error'}>{labels.error}</InfoMessage>}
 
       </SafeAreaView>
     </ScreenBackground>
@@ -133,7 +130,5 @@ const styles = StyleSheet.create({
   top: { paddingHorizontal: 20, paddingTop: 12, gap: 12 },
   content: { padding: 20, gap: 4 },
   tabs: { flexDirection: 'row', height: 48 },
-  empty: { marginTop: 24, textAlign: 'center', fontSize: 16 },
   footer: { paddingHorizontal: 20, paddingVertical: 8 },
-  feedback: { paddingHorizontal: 20, paddingBottom: 8 },
 });

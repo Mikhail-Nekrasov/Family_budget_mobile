@@ -1,3 +1,4 @@
+import { InfoMessage } from '@/components/info-message';
 import { usePendingSave } from '@/hooks/use-pending-save';
 import { useOffline } from '@/hooks/use-offline';
 import { publishBudgetMutation } from '@/database/budget-mutation';
@@ -150,7 +151,7 @@ export function GroupSummarySources({ onClose, selection, onApply }: {
         <ScrollView contentContainerStyle={{ padding: 20, gap: 4 }} showsVerticalScrollIndicator={false}>
           {row(labels.personalAccounts, personal)}
           {groups.map((item) => row(item.group.name, item.selectedInSummary, item))}
-          {error && <Text accessibilityRole="alert" style={{ color: colors.danger }}>{labels.summaryUnavailable}</Text>}
+          {error && <InfoMessage tone={offline ? 'info' : 'error'}>{labels.summaryUnavailable}</InfoMessage>}
         </ScrollView>
         <View style={formStyles.actions}>
           <AppButton title={translations.common.save} nativeGlass variant="primary" rightIcon="check"

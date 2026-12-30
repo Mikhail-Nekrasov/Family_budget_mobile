@@ -1,3 +1,4 @@
+import { InfoMessage } from '@/components/info-message';
 import { FormScreen } from '@/components/form-screen';
 import { useThemeColors } from '@/hooks/use-theme-colors';
 import { useSQLiteContext } from 'expo-sqlite';
@@ -7,7 +8,6 @@ import {
   Alert,
   FlatList,
   StyleSheet,
-  Text,
   View,
 } from 'react-native';
 import {
@@ -128,16 +128,11 @@ export default function CategoriesScreen() {
                 style={styles.loading}
               />
             ) : (
-              <Text
-                style={[
-                  styles.message,
-                  { color: colors.textSecondary },
-                ]}
-              >
+              <InfoMessage tone={status === 'error' ? 'error' : 'info'}>
                 {status === 'error'
                   ? translations.categories.loadCategoriesError
                   : translations.categories.noCategories}
-              </Text>
+              </InfoMessage>
             )
           }
           renderItem={({ item, index }) => (
@@ -207,11 +202,6 @@ const styles = StyleSheet.create({
   },
   loading: {
     marginTop: 24,
-  },
-  message: {
-    marginTop: 24,
-    textAlign: 'center',
-    fontSize: 16,
   },
     toolbar: {
     gap: 8,

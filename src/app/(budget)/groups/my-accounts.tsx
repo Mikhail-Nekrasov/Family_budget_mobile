@@ -1,6 +1,6 @@
+import { InfoMessage } from '@/components/info-message';
 import { useLocalSearchParams, usePreventRemove, useRouter } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
-import { Text } from 'react-native';
 
 import { getGroup } from '@/api/api-groups';
 import { useBudgetAuth } from '@/components/budget-auth';
@@ -8,7 +8,6 @@ import { FormHeader } from '@/components/form-header';
 import { PersonalAccountsPicker, EMPTY_SHARE_SELECTION } from '@/components/groups/personal-accounts-picker';
 import { ScreenBackground } from '@/components/screen-background';
 import { useLanguage } from '@/hooks/use-language';
-import { useThemeColors } from '@/hooks/use-theme-colors';
 
 export default function MyGroupAccountsRoute() {
   const { groupId: rawId, joined, mode, name } = useLocalSearchParams<{ groupId: string; joined?: string; mode?: string; name?: string }>();
@@ -17,7 +16,6 @@ export default function MyGroupAccountsRoute() {
   const { user, needsSignIn, withBudgetSession } = useBudgetAuth();
   const userId = needsSignIn ? undefined : user?.userId;
   const { translations } = useLanguage();
-  const colors = useThemeColors();
   const [writable, setWritable] = useState<boolean | undefined>(mode ? mode === 'ACTIVE' : undefined);
   const [failed, setFailed] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -56,6 +54,6 @@ export default function MyGroupAccountsRoute() {
   }
   return <ScreenBackground>
     <FormHeader title={translations.sharing.title} disabled={false} onBack={close} />
-    {failed && <Text accessibilityRole="alert" style={{ color: colors.danger }}>{translations.sharing.loadError}</Text>}
+    {failed && <InfoMessage tone="error">{translations.sharing.loadError}</InfoMessage>}
   </ScreenBackground>;
 }

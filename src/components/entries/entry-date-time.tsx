@@ -1,3 +1,4 @@
+import { PickerCaption } from '@/components/picker-caption';
 import { FormScreen } from '@/components/form-screen';
 import { useThemeColors } from '@/hooks/use-theme-colors';
 import ExpoDateTimePicker from '@expo/ui/community/datetime-picker';
@@ -190,16 +191,11 @@ export function EntryDateTime({
                   contentContainerStyle={styles.content}
                   keyboardShouldPersistTaps="handled"
                 >
-                  <Text
-                    style={[
-                      styles.title,
-                      { color: colors.textPrimary },
-                    ]}
-                  >
+                  <PickerCaption variant="title">
                     {mode === 'date'
                       ? translations.entries.entryDate
                       : translations.entries.entryTime}
-                  </Text>
+                  </PickerCaption>
 
                   {mode === 'date' ? (
                     <AppCalendar
@@ -306,10 +302,6 @@ const styles = StyleSheet.create({
   content: {
     padding: 20,
     gap: 16,
-  },
-  title: {
-    fontSize: 24,
-    fontWeight: '600',
   },
   pickerPanel: {
     padding: 8,

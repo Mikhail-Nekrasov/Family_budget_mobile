@@ -11,6 +11,20 @@ export function planPhotos(previous: PhotoMap, versions: Record<string, string>)
   return { keep, missing: [...missing] };
 }
 
+// An empty image is a queued deletion. Version always refers to the server.
+export function photoDecision(edit: Photo, server?: Photo) {
+  if (edit.image === (server?.image ?? '')) return 'done';
+  return edit.version === (server?.version ?? 'none') ? 'send' : 'conflict';
+}
+
+export function previewPhotos(server: PhotoMap, key: string, edit?: Photo): PhotoMap {
+  if (!edit) return server;
+  const next = { ...server };
+  if (edit.image) next[key] = edit;
+  else delete next[key];
+  return next;
+}
+
 export type Frame = { zoom: number; x: number; y: number };
 
 export function cropFrame(width: number, height: number, edge: number, frame: Frame) {

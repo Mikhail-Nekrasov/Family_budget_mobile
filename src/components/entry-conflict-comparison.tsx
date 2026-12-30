@@ -1,5 +1,6 @@
+import { InfoMessage } from '@/components/info-message';
 import { conflictDate } from '@/utils/conflict-date';
-import { Text, View } from 'react-native';
+import { View } from 'react-native';
 
 import { ConflictComparison } from '@/components/conflict-comparison';
 import { languages, type Language } from '@/i18n/languages';
@@ -62,8 +63,8 @@ export function EntryConflictComparison({
           server: right ? displayValue(right, field, locale) : '—',
         }))}
         canKeepLocal={Boolean(server || !localDeleted)} onResolve={onResolve} />
-      {server && !base && !localDeleted && <Text style={{ color }}>{text.missingBase}</Text>}
-      {!server && <Text style={{ color }}>{text.copy}</Text>}
+      {server && !base && !localDeleted && <InfoMessage tone="warning">{text.missingBase}</InfoMessage>}
+      {!server && <InfoMessage>{text.copy}</InfoMessage>}
     </View>
   );
 }

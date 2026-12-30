@@ -1,6 +1,30 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { cropFrame, planPhotos } from '../src/utils/avatar-photo.ts';
+import { cropFrame, photoDecision, planPhotos, previewPhotos } from '../src/utils/avatar-photo.ts';
+
+test('queued replacement and removal overlay only the owner without changing cached versions', () => {
+  const base = { u1: { version: 'a', image: 'first' }, u2: { version: 'b', image: 'other' } };
+  const last = { version: 'a', image: 'last' };
+  const preview = previewPhotos(base, 'u1', last);
+  assert.equal(preview.u1.image, 'last');
+  assert.equal(preview.u2, base.u2);
+  assert.equal(base.u1.image, 'first');
+  assert.deepEqual(previewPhotos(base, 'u1', { version: 'a', image: '' }), { u2: base.u2 });
+  assert.equal(previewPhotos(base, 'u1'), base);
+});
+
+test('avatar retries are idempotent and concurrent changes require a decision', () => {
+  const edit = { version: 'a', image: 'new' };
+  const remove = { version: 'a', image: '' };
+  assert.equal(photoDecision(edit, { version: 'a', image: 'old' }), 'send');
+  assert.equal(photoDecision(edit, { version: 'b', image: 'new' }), 'done');
+  assert.equal(photoDecision(edit, { version: 'b', image: 'other' }), 'conflict');
+  assert.equal(photoDecision(edit), 'conflict');
+  assert.equal(photoDecision({ ...edit, version: 'none' }), 'send');
+  assert.equal(photoDecision(remove), 'done');
+  assert.equal(photoDecision(remove, { version: 'b', image: 'other' }), 'conflict');
+  assert.equal(photoDecision(remove, { version: 'a', image: 'old' }), 'send');
+});
 
 test('round preview and exported square agree, including extreme pans and zoom', () => {
   for (const [w, h] of [[4000, 3000], [3024, 4032], [319, 319], [321, 99]]) {

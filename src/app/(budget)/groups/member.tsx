@@ -1,3 +1,4 @@
+import { InfoMessage } from '@/components/info-message';
 import { usePendingSave } from '@/hooks/use-pending-save';
 import { showAlert } from '@/components/show-alert';
 import { useOffline } from '@/hooks/use-offline';
@@ -169,12 +170,12 @@ export default function GroupMemberScreen() {
           right={(data || params.name) && <Initials userId={memberId} name={data?.member.username ?? params.name ?? ''} />}
           onBack={() => { operation.detach(); router.back(); }} disabled={false} />
         <ScrollView style={styles.screen} contentContainerStyle={styles.content}>
-          {error && <Text accessibilityRole="alert" style={{ color: colors.danger }}>{labels.memberLoadError}</Text>}
+          {error && <InfoMessage tone={offline ? 'info' : 'error'}>{labels.memberLoadError}</InfoMessage>}
           {data && <>
             {data.shares.length > 0 && <Text style={{ color: colors.textSecondary, marginBottom: 6 }}>
               {translations.sharing.providedAccountAccess}
             </Text>}
-            {data.shares.length === 0 && <Text style={{ color: colors.textSecondary }}>{translations.sharing.noSharedAccounts}</Text>}
+            {data.shares.length === 0 && <InfoMessage>{translations.sharing.noSharedAccounts}</InfoMessage>}
             {data.shares.map((share) => {
               const { account, hidden } = displayedAccount(share);
               const archived = account.archivedAt;

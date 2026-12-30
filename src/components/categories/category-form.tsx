@@ -264,16 +264,12 @@ export function CategoryForm({
             keyboardDismissMode="on-drag"
           >
 
-            <Text
-              style={[
-                styles.type,
-                { color: palette.muted },
-              ]}
-            >
-              {type === 'EXPENSE'
-                ? translations.entries.expenses
-                : translations.entries.income}
-            </Text>
+            <View style={[styles.type, !category && { backgroundColor: palette.card, borderRadius: 10,
+              paddingHorizontal: 8, paddingVertical: 4 }]}>
+              <Text style={{ fontSize: 16, color: category ? palette.muted : palette.text }}>
+                {type === 'EXPENSE' ? translations.entries.expenses : translations.entries.income}
+              </Text>
+            </View>
 
             <Text
               style={[
@@ -406,7 +402,7 @@ const styles = StyleSheet.create({
     gap: 12,
   },
   type: {
-    fontSize: 16,
+    alignSelf: 'flex-start',
     marginBottom: 8,
   },
   label: {

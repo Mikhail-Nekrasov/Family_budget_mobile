@@ -1,3 +1,4 @@
+import { InfoMessage } from '@/components/info-message';
 import { usePendingSave } from '@/hooks/use-pending-save';
 import { GroupInviteCard } from '@/components/groups/group-card';
 import { ScreenTabs } from '@/components/screen-tabs';
@@ -126,9 +127,9 @@ export default function InviteGroupMemberScreen() {
               borderColor: colors.border, borderWidth: 1 }}>
               <Text style={{ color: colors.textPrimary, fontSize: 16, lineHeight: 23 }}>{copy.hint}</Text>
             </View>
-            {inboxFailed && <Text style={{ color: colors.danger }}>{labels.inviteError}</Text>}
-            {!!notice && <Text style={{ color: colors.textPrimary }}>{notice}</Text>}
-            {links.length >= 10 && <Text style={{ color: colors.textPrimary }}>{copy.limit}</Text>}
+            {inboxFailed && <InfoMessage tone={offline ? 'info' : 'error'}>{labels.inviteError}</InfoMessage>}
+            {!!notice && <InfoMessage tone="error">{notice}</InfoMessage>}
+            {links.length >= 10 && <InfoMessage tone="warning">{copy.limit}</InfoMessage>}
             {links.filter(link => link.applicant === null).map(link => <View key={link.id} style={{ gap: 8 }}>
               <GroupInviteCard ownerId={uid} invitation={link} title={copy.item(link.groupName)} expiresLabel={copy.expires}>
                 <View style={{ borderRadius: 24, overflow: 'hidden' }}>

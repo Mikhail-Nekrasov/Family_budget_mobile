@@ -1,3 +1,4 @@
+import { InfoMessage } from '@/components/info-message';
 import { useThemeColors } from '@/hooks/use-theme-colors';
 import { Stack } from 'expo-router';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
@@ -34,7 +35,7 @@ export default function SynchronizationScreen() {
           <Text accessibilityRole="header" style={[styles.heading, { flex: 1, color }]}>{text.count}</Text>
           <Text accessibilityLiveRegion="polite" style={[styles.heading, { color }]}>{conflicts.length}</Text>
         </View>
-        {!current && <Text style={{ color }}>{text.clear}</Text>}
+        {!current && <InfoMessage>{text.clear}</InfoMessage>}
         {current && 'kind' in current && (
           <PreferenceConflictComparison
             key={syncConflictId(current)} conflict={current} color={color}

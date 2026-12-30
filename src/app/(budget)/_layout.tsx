@@ -120,8 +120,8 @@ export default function BudgetDrawerLayout() {
           lazy: false,
           popToTopOnBlur: true,
           drawerLabel: ({ color }) => (
-            <View style={{ flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', opacity: offline ? 0.45 : 1 }}>
-              <Text style={{ color, fontSize: 18, fontWeight: '500' }}>{translations.groups.title}</Text>
+            <View style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+              <Text style={{ flex: 1, color, fontSize: 18, fontWeight: '500', opacity: offline ? 0.45 : 1 }}>{translations.groups.title}</Text>
               {inboxCount > 0 && (
                 <View style={styles.invitationStatus}>
                   <View style={[styles.invitationBadge, {
@@ -133,6 +133,11 @@ export default function BudgetDrawerLayout() {
                     </Text>
                   </View>
                   <ActionIcon name="envelope" color={typeof color === "string" ? color : "#61708A"} size={16} />
+                </View>
+              )}
+              {offline && (
+                <View accessible accessibilityLabel={translations.synchronization.status.offline}>
+                  <ActionIcon name="wifiOff" color={typeof color === 'string' ? color : '#61708A'} size={20} />
                 </View>
               )}
             </View>

@@ -1,3 +1,4 @@
+import { InfoMessage } from '@/components/info-message';
 import { StartupEmptyLayout, useStartupScreenLayout } from '@/components/startup-layout';
 import { MenuButton } from '@/components/menu-button';
 import { useOffline } from '@/hooks/use-offline';
@@ -277,7 +278,8 @@ function AnalyticsScreen({ initialGroup }: { initialGroup?: number }) {
                   </View>
                 )}
                 {type !== 'SUMMARY' && renderFilters(false)}
-                {groupFailed && !failed && <Text onLayout={event => setErrorHeight(event.nativeEvent.layout.height)} style={{ color: palette.muted }}>{translations.groups.summaryUnavailable}</Text>}
+                {groupFailed && !failed && <InfoMessage onLayout={event => setErrorHeight(event.nativeEvent.layout.height)}
+                  tone={offline ? 'info' : 'error'}>{translations.groups.summaryUnavailable}</InfoMessage>}
                 <View style={styles.groupSummaryAction}>
                   <GroupSummaryButton hasSelectedGroups={hasSelectedGroups} disabled={!hasAvailableGroups} hidden={hideSourcesButton}
                     onOpenSources={selection ? () => setSourcesVisible(true) : undefined} />
@@ -286,9 +288,9 @@ function AnalyticsScreen({ initialGroup }: { initialGroup?: number }) {
             </View>
           }
           ListEmptyComponent={loading || type === 'SUMMARY' ? undefined : (
-            <Text style={[styles.empty, { color: palette.muted }]}>
+            <InfoMessage tone={failed ? 'error' : 'info'}>
               {failed ? translations.entries.loadEntriesError : translations.periods.noEntriesInPeriod}
-            </Text>
+            </InfoMessage>
           )}
           renderItem={({ item }) => {
             if (type === 'SUMMARY') return null;
@@ -371,5 +373,4 @@ const styles = StyleSheet.create({
   card: { minHeight: 62, borderRadius: 16, overflow: 'hidden', padding: 12, flexDirection: 'row', alignItems: 'center' },
   category: { flex: ANALYTICS_LABEL_FLEX, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 8 },
   name: { flex: 1, marginRight: 8, fontSize: 15, fontWeight: '500' },
-  empty: { textAlign: 'center', padding: 14 },
 });

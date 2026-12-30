@@ -1,6 +1,6 @@
-import { useThemeColors } from '@/hooks/use-theme-colors';
+import { InfoMessage } from '@/components/info-message';
 import { useMemo, useState } from 'react';
-import { FlatList, StyleSheet, Text, View } from 'react-native';
+import { FlatList, StyleSheet, View } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { AppButton } from '@/components/app-button';
@@ -20,7 +20,6 @@ function localDateKey(date: Date): string {
 
 export default function ExchangeRatesScreen() {
   const { translations } = useLanguage();
-  const colors = useThemeColors();
   const insets = useSafeAreaInsets();
   const { currency: primaryCurrency, status: preferencesStatus } = usePrimaryCurrencyPreference();
   const [selectedCurrency, setCurrency] = useState<CurrencyCode | null>(null);
@@ -40,7 +39,6 @@ export default function ExchangeRatesScreen() {
     [data, currency, loading, localReady],
   );
   const hasNotices = !online || (!loading && failed) || (preferencesFailed && currency === null);
-  const muted = colors.textSecondary;
 
   const markStartupLayout = useStartupScreenLayout(
     'exchangeRates',
@@ -80,10 +78,10 @@ export default function ExchangeRatesScreen() {
           contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + 24 }]}
           ListHeaderComponent={hasNotices ? (
             <View style={styles.notices}>
-              {!online && <Text style={[styles.message, { color: muted }]}>{translations.exchangeRates.ratesOffline}</Text>}
-              {!loading && failed && <Text accessibilityRole="alert" style={[styles.message, { color: muted }]}>{translations.exchangeRates.ratesLoadError}</Text>}
+              {!online && <InfoMessage>{translations.exchangeRates.ratesOffline}</InfoMessage>}
+              {online && !loading && failed && <InfoMessage tone="error">{translations.exchangeRates.ratesLoadError}</InfoMessage>}
               {preferencesFailed && currency === null && (
-                <Text style={[styles.message, { color: muted }]}>{translations.settings.loadPreferencesError}</Text>
+                <InfoMessage tone="error">{translations.settings.loadPreferencesError}</InfoMessage>
               )}
             </View>
           ) : undefined}
@@ -116,7 +114,4 @@ const styles = StyleSheet.create({
     gap: 12,
   },
   notices: { gap: 12 },
-  message: {
-    fontSize: 14,
-  },
 });

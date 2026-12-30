@@ -1,3 +1,4 @@
+import { InfoMessage } from '@/components/info-message';
 import { useThemeColors } from '@/hooks/use-theme-colors';
 import { useRef, useState, type ReactNode } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
@@ -42,7 +43,7 @@ export function ConflictComparison({ language, color, title, rows, localInfo, se
           </View>
         ))}
       </View>
-      {failed && <Text accessibilityLiveRegion="polite" style={{ color }}>{text.failed}</Text>}
+      {failed && <InfoMessage tone="error">{text.failed}</InfoMessage>}
     </View>
   );
 }

@@ -1,8 +1,9 @@
+import { InfoMessage } from '@/components/info-message';
 import { useManualRefresh } from '@/hooks/use-manual-refresh';
 import { usePendingSave } from '@/hooks/use-pending-save';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, ScrollView, Text } from 'react-native';
+import { ActivityIndicator, Alert, ScrollView } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { CryptoDigestAlgorithm, digestStringAsync } from 'expo-crypto';
 import { useGroupDirectory } from '@/components/groups/group-directory';
@@ -151,9 +152,9 @@ function Invitation({ token }: { token: string }) {
       <ScrollView contentContainerStyle={{ padding: 20, gap: 16 }}>
         {preview && !error && !refreshing
           ? <GroupInviteCard invitation={preview} title={copy.from(preview.invitedBy, preview.name)} expiresLabel={copy.expires} />
-          : <Text style={{ color: colors.textPrimary }}>{refreshing ? translations.common.loading : error || translations.common.loading}</Text>}
+          : <InfoMessage tone={refreshing || !error || offline ? 'info' : 'error'}>{refreshing ? translations.common.loading : error || translations.common.loading}</InfoMessage>}
         {preview?.member && !error && !refreshing && (
-          <Text style={{ color: colors.textSecondary, textAlign: 'center' }}>{copy.memberNotice}</Text>
+          <InfoMessage>{copy.memberNotice}</InfoMessage>
         )}
         {preview && !error && !refreshing && <AppButton nativeGlass variant="primary" loading={busy} disabled={offline || busy}
           title={preview.member ? copy.open : copy.join} onPress={() => void submit()} />}

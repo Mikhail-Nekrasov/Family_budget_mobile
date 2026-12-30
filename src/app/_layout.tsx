@@ -1,10 +1,11 @@
+import { InfoMessage } from '@/components/info-message';
 import { PhotoProvider } from '@/components/groups/avatar-photos';
 import { PrivacyGate } from "@/components/budget-privacy";
 import { DarkTheme, DefaultTheme, Stack, ThemeProvider } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { SQLiteProvider } from 'expo-sqlite';
 import { useEffect, useState } from 'react';
-import { Text, useColorScheme } from 'react-native';
+import { useColorScheme } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 
 import { FormScreenProvider } from '@/components/form-screen';
@@ -49,7 +50,7 @@ function ProfileDatabase({ databaseName }: { databaseName: string }) {
   if (failed) {
     return (
       <ScreenBackground>
-        <Text style={{ margin: 24 }}>{text.storageError}</Text>
+        <InfoMessage style={{ margin: 24 }} tone="error">{text.storageError}</InfoMessage>
         <AppButton title={text.retry} onPress={() => setFailed(false)} />
         <AppButton title={text.signOut} onPress={signOut} />
       </ScreenBackground>

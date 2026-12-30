@@ -1,3 +1,4 @@
+import { InfoMessage } from '@/components/info-message';
 import { useThemeColors } from '@/hooks/use-theme-colors';
 import { useFocusEffect } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
@@ -130,7 +131,7 @@ export default function AccountOverviewScreen() {
             </Text>
           )}
           {failed ? (
-            <Text style={[styles.message, { color: colors.textSecondary }]}>{translations.accounts.loadAccountsError}</Text>
+            <InfoMessage tone="error">{translations.accounts.loadAccountsError}</InfoMessage>
           ) : (
             <>
               <View style={styles.chart} onLayout={({ nativeEvent }) => setChartHeight(nativeEvent.layout.height)}>
@@ -151,7 +152,7 @@ export default function AccountOverviewScreen() {
                 )}
                 <View style={styles.groupSummaryAction}><GroupSummaryButton hasSelectedGroups={hasSelectedGroups} disabled={!hasAvailableGroups} hidden={hideSourcesButton} /></View>
               </View>
-              {groupFailed && <Text accessibilityRole="alert" style={[styles.message, { color: colors.textSecondary }]}>{translations.groups.summaryUnavailable}</Text>}
+              {groupFailed && <InfoMessage tone="error">{translations.groups.summaryUnavailable}</InfoMessage>}
               <View style={styles.totals}>
                 {[
                   { label: translations.accounts.accountOverviewWithoutHidden, value: formatTotal(overview?.visibleTotal) },
@@ -216,6 +217,5 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     fontVariant: ['tabular-nums'],
   },
-  message: { textAlign: 'center', fontSize: 14 },
   footer: { paddingHorizontal: 20, paddingTop: 8, paddingBottom: 8 },
 });

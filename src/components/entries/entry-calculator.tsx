@@ -1,3 +1,5 @@
+import { FormHeader } from '@/components/form-header';
+import { ScreenBackground } from '@/components/screen-background';
 import { FormScreen } from '@/components/form-screen';
 import { useThemeColors } from '@/hooks/use-theme-colors';
 import { useState } from 'react';
@@ -5,7 +7,6 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 
 import { AppButton } from '@/components/app-button';
-import { ScreenBackground } from '@/components/screen-background';
 import { useLanguage } from '@/hooks/use-language';
 import { calculatorAmount, calculatorDisplay, createCalculator, pressCalculatorKey, type CalculatorKey } from '@/utils/entry-calculator';
 import { currencyFractionDigits } from '@/utils/money';
@@ -63,12 +64,8 @@ function CalculatorScreen({ amount, currencyCode, onUse, onClose }: Props) {
 
   return (
     <ScreenBackground>
-      <SafeAreaView style={styles.screen}>
-        <View style={[styles.header, { borderBottomColor: colors.border }]}>
-          <AppButton title={translations.common.cancel} rightIcon="cancel" iconOnly nativeGlass onPress={onClose} />
-          <Text accessibilityRole="header" style={[styles.heading, { color: colors.textPrimary }]}>{translations.calculator.calculator}</Text>
-          <View style={styles.headerSpacer} />
-        </View>
+      <SafeAreaView edges={['left', 'right', 'bottom']} style={styles.screen}>
+        <FormHeader title={translations.calculator.calculator} onBack={onClose} disabled={false} />
         <ScrollView
           contentContainerStyle={styles.content}
           showsVerticalScrollIndicator={false}
@@ -82,7 +79,8 @@ function CalculatorScreen({ amount, currencyCode, onUse, onClose }: Props) {
             disabled={result === null}
             onPress={() => { if (result !== null) onUse(result.replace('.', decimal)); }}
           />
-          <View style={styles.bottom}>
+          <View style={styles.aboveDisplay} />
+          <View style={[styles.display, { backgroundColor: colors.surface }]}>
             <Text
               accessibilityElementsHidden={!display.completed}
               numberOfLines={1}
@@ -99,6 +97,9 @@ function CalculatorScreen({ amount, currencyCode, onUse, onClose }: Props) {
             >
               {state.error ? translations.calculator.calculatorInvalid : display.current}
             </Text>
+          </View>
+          <View style={styles.belowDisplay} />
+          <View style={styles.keypad}>
             {KEYS.map((row, index) => (
               <View key={index} style={styles.row}>
                 {row.map((key, column) => (
@@ -132,16 +133,13 @@ function CalculatorScreen({ amount, currencyCode, onUse, onClose }: Props) {
 
 const styles = StyleSheet.create({
   screen: { flex: 1 },
-  header: {
-    flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
-    borderBottomWidth: StyleSheet.hairlineWidth, paddingHorizontal: 12, paddingBottom: 6,
-  },
-  heading: { fontSize: 18, fontWeight: '600', textAlign: 'center' },
-  headerSpacer: { width: 48 },
   content: { flexGrow: 1, paddingHorizontal: 20, paddingTop: 12, paddingBottom: 8 },
-  bottom: { marginTop: 'auto', gap: 8, paddingTop: 16 },
-  expression: { minHeight: 22, textAlign: 'right', fontSize: 17, paddingHorizontal: 8 },
-  result: { textAlign: 'right', fontSize: 40, fontWeight: '600', fontVariant: ['tabular-nums'], paddingHorizontal: 8 },
+  aboveDisplay: { flexGrow: 2, minHeight: 16 },
+  display: { height: 110, justifyContent: 'center', borderRadius: 16, paddingHorizontal: 16, paddingVertical: 14, gap: 4 },
+  belowDisplay: { flexGrow: 1, minHeight: 16 },
+  keypad: { gap: 8 },
+  expression: { height: 24, textAlign: 'right', fontSize: 19, fontVariant: ['tabular-nums'] },
+  result: { height: 54, textAlign: 'right', fontSize: 42, fontWeight: '600', fontVariant: ['tabular-nums'] },
   row: { flexDirection: 'row', gap: 8 },
   key: {
     flex: 1, minHeight: 48, borderWidth: 1, borderRadius: 12,

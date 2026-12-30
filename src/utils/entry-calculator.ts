@@ -30,6 +30,13 @@ const OPERATOR_LABELS: Record<Operator, string> = {
   '/': '÷',
 };
 
+function displayNumber(text: string) {
+  if ((text.split('.')[1]?.length ?? 0) <= 4) return text;
+  const value = fromText(text);
+  const step = SCALE / 10000n;
+  return toText((value + (value < 0n ? -step : step) / 2n) / step * step);
+}
+
 function expressionText(operations: Operation[], input: string): string {
   return operations.map(({ value, operator }) =>
     `${toText(value)} ${OPERATOR_LABELS[operator]} `,
@@ -38,7 +45,7 @@ function expressionText(operations: Operation[], input: string): string {
 
 export function calculatorDisplay(state: CalculatorState, decimal: string) {
   const localize = (value: string) => value.replace(/-?\d+(?:\.\d*)?/g,
-    (number) => formatAmountInput(number).replace('.', decimal).replace('-', '−'),
+    (number) => formatAmountInput(displayNumber(number)).replace('.', decimal).replace('-', '−'),
   );
 
   return {
@@ -140,17 +147,17 @@ export function pressCalculatorKey(state: CalculatorState, key: CalculatorKey): 
   }
   if (key === 'back') {
     if (state.replace) return state;
-    const input = state.input.slice(0, -1);
+    const input = displayNumber(state.input).slice(0, -1);
     return { ...state, input: input === '-' || !input ? '0' : input };
   }
-  const current = state.replace ? '0' : state.input;
+  const current = state.replace ? '0' : displayNumber(state.input);
   if (key === 'decimal') {
     return current.includes('.') ? state : { ...state, input: `${current}.`, replace: false };
   }
   if (!/^\d$/.test(key)) return state;
   const input = current === '0' || current === '-0' ? current.slice(0, -1) + key : current + key;
   const fraction = input.split('.')[1];
-  return input.length <= MAX_DIGITS && (!fraction || fraction.length <= FRACTION_DIGITS)
+  return input.length <= MAX_DIGITS && (!fraction || fraction.length <= 4)
     ? { ...state, input, replace: false }
     : state;
 }

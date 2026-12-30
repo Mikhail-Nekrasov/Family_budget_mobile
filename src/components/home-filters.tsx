@@ -1,3 +1,4 @@
+import { InfoMessage } from '@/components/info-message';
 import { useBudgetAuth } from '@/components/budget-auth';
 import { IconBadge } from '@/components/icons/icon-badge';
 import { OperationAuthorBadge } from '@/components/groups/operation-author-badge';
@@ -123,7 +124,7 @@ export function HomeFilters({
             onBack={() => setActive(null)}
           />
           <SafeAreaView edges={['left', 'right', 'bottom']} style={styles.filterScreen}>
-            <Text style={{ color: palette.muted }}>{translations.filters.filterHint}</Text>
+            <InfoMessage>{translations.filters.filterHint}</InfoMessage>
             <View style={styles.bulkActions}>
               <View style={styles.bulkAction}><AppButton title={translations.filters.selectAll} compact nativeGlass
                 onPress={() => setDraft(options.map(({ id }) => id))} /></View>

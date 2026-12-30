@@ -1,3 +1,4 @@
+import { InfoMessage } from '@/components/info-message';
 import { useOffline } from '@/hooks/use-offline';
 import { GroupInvitationsButton } from '@/components/groups/group-invitations-button';
 import { useGroupDirectory } from '@/components/groups/group-directory';
@@ -415,20 +416,15 @@ export default function HomeScreen() {
                 name: getCategoryName(category, language),
               }))}
               palette={palette} />
-            {groupFailed && <Text style={{ color: palette.muted }}>{translations.groups.summaryUnavailable}</Text>}
+            {groupFailed && <InfoMessage tone={offline ? 'info' : 'error'}>{translations.groups.summaryUnavailable}</InfoMessage>}
           </View>}
           ListEmptyComponent={
             status === 'loading' ? undefined : (
-              <Text
-                style={[
-                  styles.empty,
-                  { color: palette.muted },
-                ]}
-              >
+              <InfoMessage tone={status === 'error' ? 'error' : 'info'}>
                 {status === 'error'
                   ? translations.entries.loadEntriesError
                   : translations.periods.noEntriesInPeriod}
-              </Text>
+              </InfoMessage>
             )
           }
           renderItem={({ item, index }) => {
@@ -579,5 +575,4 @@ const styles = StyleSheet.create({
   arrowText: { fontSize: 32 },
   
   currency: { fontSize: 16 },
-  empty: { textAlign: 'center', paddingVertical: 28, fontSize: 15 },
 });

@@ -2,14 +2,18 @@ import { useSQLiteContext } from 'expo-sqlite';
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type PropsWithChildren } from 'react';
 import { AppState } from 'react-native';
 
+import { ApiError } from '@/api/api-error';
 import { apiRequest } from '@/api/api-client';
 import { useBudgetAuth } from '@/components/budget-auth';
 import { useGroupDirectory } from '@/components/groups/group-directory';
-import { useOffline } from '@/hooks/use-offline';
-import { planPhotos, type Photo, type PhotoMap } from '@/utils/avatar-photo';
+import { getOffline, useOffline } from '@/hooks/use-offline';
+import { photoDecision, previewPhotos, planPhotos, type Photo, type PhotoMap } from '@/utils/avatar-photo';
 
 type Photos = {
   photos: PhotoMap;
+  ready: boolean;
+  conflict?: { local: Photo; server?: Photo };
+  resolve: (local: boolean) => Promise<void>;
   change: (jpeg: string | null, expected: string) => Promise<void>;
 };
 const Context = createContext<Photos | null>(null);
@@ -31,10 +35,16 @@ function ProfilePhotos({ children, id }: PropsWithChildren<{ id?: string }>) {
   const offline = useOffline();
   const { groups, invitations, links, previews } = useGroupDirectory();
   const [photos, setPhotos] = useState<PhotoMap>({});
+  const [ready, setReady] = useState(false);
+  const [edit, setEdit] = useState<Photo>();
+  const [conflict, setConflict] = useState<Photos['conflict']>();
+  const pending = useRef<Photo | undefined>(undefined);
+  const key = 'u' + id;
   const current = useRef<PhotoMap>({});
   const generation = useRef(0);
   const invalidate = useCallback(() => { generation.current += 1; }, []);
   const refreshing = useRef(false);
+  const retried = useRef(false);
   const queued = useRef(false);
   const mounted = useRef(false);
   const cache = useRef(Promise.resolve());
@@ -58,6 +68,26 @@ function ProfilePhotos({ children, id }: PropsWithChildren<{ id?: string }>) {
     }).catch(() => undefined);
   }, [db, id]);
 
+  // Serialize the outbox with cache updates, but never hold a DB lock during HTTP.
+  const store = useCallback(async (value?: Photo) => {
+    if (!id) throw new Error('Unavailable');
+    const write = cache.current.then(async () => {
+      if (value) {
+        await db.runAsync("INSERT OR REPLACE INTO avatar_cache(viewer,ref,version,image) VALUES(?,'pending',?,?)",
+          id, value.version, value.image);
+      } else {
+        await db.runAsync("DELETE FROM avatar_cache WHERE viewer=? AND ref='pending'", id);
+      }
+      if (!mounted.current) return;
+      pending.current = value;
+      setEdit(value);
+      setConflict(undefined);
+      previews.clear();
+    });
+    cache.current = write.catch(() => undefined);
+    await write;
+  }, [db, id, previews]);
+
   useEffect(() => {
     mounted.current = true;
     if (id) {
@@ -65,7 +95,11 @@ function ProfilePhotos({ children, id }: PropsWithChildren<{ id?: string }>) {
         await db.execAsync('CREATE TABLE IF NOT EXISTS avatar_cache(viewer TEXT, ref TEXT, version TEXT, image TEXT, PRIMARY KEY(viewer,ref))');
         const rows = await db.getAllAsync<Photo & { ref: string }>('SELECT * FROM avatar_cache WHERE viewer=?', id);
         if (!mounted.current || writing.current || current.current['u' + id]) return;
-        const values = Object.fromEntries(rows.map(row => [row.ref, row]));
+        const saved = rows.find(row => row.ref === 'pending');
+        pending.current = saved;
+        setEdit(saved);
+        setReady(true);
+        const values = Object.fromEntries(rows.filter(row => row.ref !== 'pending').map(row => [row.ref, row]));
         current.current = values;
         setPhotos(values);
       })().catch(() => undefined);
@@ -74,7 +108,7 @@ function ProfilePhotos({ children, id }: PropsWithChildren<{ id?: string }>) {
   }, [db, id, invalidate]);
 
   const refresh = useCallback(async function synchronize(): Promise<void> {
-    if (!id || offline || writing.current || !mounted.current) return;
+    if (!ready || !id || offline || getOffline() || writing.current || !mounted.current) return;
     if (refreshing.current) { queued.current = true; return; }
     refreshing.current = true;
     const run = ++generation.current;
@@ -98,15 +132,51 @@ function ProfilePhotos({ children, id }: PropsWithChildren<{ id?: string }>) {
         }
         publish(next);
       }
-    } catch { /* Retry on reconnect, foreground or directory refresh. */ }
-    finally {
+      const local = pending.current;
+      if (!local || run !== generation.current) return;
+      const server = current.current[key];
+      if (versions[key] && server?.version !== versions[key]) return;
+      const decision = photoDecision(local, server);
+      if (decision === 'conflict') {
+        setConflict(old => old?.local === local && old.server?.version === server?.version ? old : { local, server });
+        return;
+      }
+      if (decision === 'send') {
+        if (getOffline()) return;
+        const result = await withBudgetSession(id, headers => apiRequest('/api/avatars/me', {
+          headers: { ...headers, 'Content-Type': 'text/plain', 'X-Avatar-Version': local.version },
+          method: local.image ? 'PUT' : 'DELETE', body: local.image || undefined,
+        })) as Partial<Photo>;
+        if (!mounted.current) return;
+        const next = { ...current.current };
+        if (result.version && result.image) next[key] = { version: result.version, image: result.image };
+        else if (!local.image) delete next[key];
+        else return;
+        publish(next);
+        await cache.current;
+        if (pending.current !== local || run !== generation.current) {
+          // A newer edit may have been queued while this upload was in flight.
+          const newer = pending.current;
+          if (newer && newer !== local && newer.version === local.version && !writing.current) {
+            await store({ ...newer, version: next[key]?.version ?? 'none' });
+          }
+          return;
+        }
+      }
+      if (!writing.current) await store();
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 409 && !retried.current) {
+        retried.current = true;
+        queued.current = true;
+      }
+    } finally {
       refreshing.current = false;
       if (queued.current) {
         queued.current = false;
         void synchronize();
-      }
+      } else retried.current = false;
     }
-  }, [id, offline, publish, withBudgetSession]);
+  }, [id, key, offline, publish, ready, store, withBudgetSession]);
 
   useEffect(() => {
     const timer = setTimeout(() => void refresh(), 150);
@@ -114,27 +184,36 @@ function ProfilePhotos({ children, id }: PropsWithChildren<{ id?: string }>) {
     return () => { clearTimeout(timer); listener.remove(); };
   }, [groups, invitations, links, refresh]);
 
-  async function change(jpeg: string | null, expected: string) {
-    if (!id || offline || writing.current) throw new Error('Unavailable');
+  useEffect(() => {
+    if (!edit || offline || conflict) return;
+    const retry = setInterval(() => {
+      if (AppState.currentState === 'active') void refresh();
+    }, 60000);
+    return () => clearInterval(retry);
+  }, [conflict, edit, offline, refresh]);
+
+  async function save(value?: Photo) {
+    if (!id || !ready || writing.current) throw new Error('Unavailable');
     writing.current = true;
     invalidate();
     try {
-      const result = await withBudgetSession(id, headers => apiRequest('/api/avatars/me', {
-        headers: { ...headers, 'Content-Type': 'text/plain', 'X-Avatar-Version': expected },
-        method: jpeg ? 'PUT' : 'DELETE', body: jpeg ?? undefined,
-      })) as Partial<Photo>;
-      if (!mounted.current) return;
-      const next = { ...current.current };
-      if (result.version && result.image) next['u' + id] = { version: result.version, image: result.image };
-      else delete next['u' + id];
-      previews.clear();
-      publish(next);
-      await cache.current;
+      await store(value);
     } finally {
       writing.current = false;
       void refresh();
     }
   }
 
-  return <Context.Provider value={{ photos, change }}>{children}</Context.Provider>;
+  async function change(jpeg: string | null, expected: string) {
+    await save({ image: jpeg ?? '', version: pending.current?.version ?? expected });
+  }
+
+  async function resolve(local: boolean) {
+    if (!conflict || pending.current !== conflict.local) return;
+    await save(local ? { ...conflict.local, version: conflict.server?.version ?? 'none' } : undefined);
+  }
+
+  return <Context.Provider value={{ photos: previewPhotos(photos, key, edit), change, ready, conflict, resolve }}>
+    {children}
+  </Context.Provider>;
 }

@@ -1,5 +1,6 @@
+import { PickerCaption } from '@/components/picker-caption';
 import { useRef, useState, type ComponentRef, type ReactNode } from 'react';
-import { FlatList, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { FlatList, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 
 import type { IconSelectOption } from '@/components/compact-icon-select';
 
@@ -90,9 +91,7 @@ export function IconOptionPager({ pages, pendingValue, palette, renderOption }: 
                 accessibilityElementsHidden={index !== activePage}
                 importantForAccessibility={index === activePage ? 'auto' : 'no-hide-descendants'}
               >
-                <Text accessibilityRole="header" style={[styles.heading, { color: palette.text }]}>
-                  {page.title}
-                </Text>
+                <PickerCaption variant="section" inset>{page.title}</PickerCaption>
                 <FlatList
                   style={styles.viewport}
                   data={makeRows(page)}
@@ -100,12 +99,7 @@ export function IconOptionPager({ pages, pendingValue, palette, renderOption }: 
                   keyExtractor={(row) => row.id}
                   contentContainerStyle={styles.grid}
                   renderItem={({ item }) => item.kind === 'heading' ? (
-                    <Text
-                      accessibilityRole="header"
-                      style={[styles.groupHeading, { color: palette.text }]}
-                    >
-                      {item.title}
-                    </Text>
+                    <PickerCaption variant="label" heading>{item.title}</PickerCaption>
                   ) : (
                     <View style={styles.iconRow}>
                       {item.options.map((option) => (
@@ -147,14 +141,7 @@ export function IconOptionPager({ pages, pendingValue, palette, renderOption }: 
 const styles = StyleSheet.create({
   viewport: { flex: 1 },
   page: { flexShrink: 0, height: '100%' },
-  heading: {
-    paddingHorizontal: 20,
-    paddingBottom: 12,
-    fontSize: 17,
-    fontWeight: '600',
-  },
   grid: { paddingHorizontal: 16, paddingBottom: 16 },
-  groupHeading: { paddingHorizontal: 4, marginTop: 8, marginBottom: 6, fontSize: 15, fontWeight: '600' },
   iconRow: { flexDirection: 'row' },
   cell: { width: '25%', padding: 4 },
   pagination: { alignItems: 'center', paddingHorizontal: 12, paddingTop: 6 },

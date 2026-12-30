@@ -1,3 +1,4 @@
+import { InfoMessage } from '@/components/info-message';
 import { usePendingSave } from '@/hooks/use-pending-save';
 import { showAlert } from '@/components/show-alert';
 import { useOffline } from '@/hooks/use-offline';
@@ -258,7 +259,7 @@ export default function GroupScreen() {
               nativeGlass disabled={offline || archived} onPress={() => setPermissionAccount(account)} />
           ))}
         </ScrollView>
-        {failed && <Text accessibilityRole="alert" style={[styles.feedback, { color: colors.danger }]}>{labels.loadGroupError}</Text>}
+        {failed && <InfoMessage style={{ marginHorizontal: 20, marginBottom: 8 }} tone={offline ? 'info' : 'error'}>{labels.loadGroupError}</InfoMessage>}
         {ownMembership && data && (
           <View style={styles.footer}>
             <AppSwitch formLabel label={labels.includeInSummary} value={analyticsEnabled}
@@ -308,5 +309,4 @@ const styles = StyleSheet.create({
   memberCount: { fontSize: 15, fontWeight: '600', marginBottom: 8 },
   name: { flex: 1, fontSize: 16, fontWeight: '600' },
   footer: { paddingHorizontal: 20, paddingTop: 8, paddingBottom: 10, gap: 12 },
-  feedback: { paddingHorizontal: 20, paddingBottom: 8 },
 });

@@ -1,3 +1,4 @@
+import { InfoMessage } from '@/components/info-message';
 import { useOffline } from '@/hooks/use-offline';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { BulkAccountPermissions } from '@/components/groups/bulk-account-permissions';
@@ -127,8 +128,8 @@ export function PersonalAccountsPicker({ groupId, writable, initial, onSaveDraft
       <SafeAreaView edges={['left', 'right', 'bottom']} style={formStyles.screen}>
         <FormHeader title={labels.title} onBack={onClose} disabled={false} />
         <ScrollView contentContainerStyle={{ padding: 20, gap: 8 }} showsVerticalScrollIndicator={false}>
-          {error && <Text accessibilityRole="alert" style={{ color: colors.danger }}>{error}</Text>}
-          {ready && accounts.length === 0 && <Text style={{ color: colors.textSecondary }}>{labels.empty}</Text>}
+          {error && <InfoMessage tone={offline ? 'info' : 'error'}>{error}</InfoMessage>}
+          {ready && accounts.length === 0 && <InfoMessage>{labels.empty}</InfoMessage>}
           <AppSwitch formLabel label={labels.sharedAccountsOnly} value={sharedOnly}
             onValueChange={setSharedOnly} />
           {visibleAccounts.filter((account) => !account.archivedAt).map(renderAccount)}
@@ -136,9 +137,9 @@ export function PersonalAccountsPicker({ groupId, writable, initial, onSaveDraft
             onValueChange={setShowArchived} />}
           {!sharedOnly && showArchived && (visibleAccounts.some(({ archivedAt }) => archivedAt)
             ? visibleAccounts.filter(({ archivedAt }) => archivedAt).map(renderAccount)
-            : <Text style={{ color: colors.textSecondary, textAlign: 'center', marginTop: 24, fontSize: 16 }}>
+            : <InfoMessage>
                 {translations.accounts.noArchivedAccounts}
-              </Text>)}
+              </InfoMessage>)}
         </ScrollView>
         <View style={formStyles.actions}>
           <AppButton title={labels.openAllAccounts} nativeGlass rightIcon="unlock"

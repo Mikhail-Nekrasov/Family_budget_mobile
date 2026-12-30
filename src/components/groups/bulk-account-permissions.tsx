@@ -1,3 +1,4 @@
+import { InfoMessage } from '@/components/info-message';
 import { usePendingSave } from '@/hooks/use-pending-save';
 import { showAlert } from '@/components/show-alert';
 import { useOffline } from '@/hooks/use-offline';
@@ -260,7 +261,7 @@ export function BulkAccountPermissions({ groupId, writable, accounts, shares, in
                 setRights((current) => current.map((item) => item.userId === row.userId ? { ...item, [field]: value } : item));
               }} />
           )}
-          {error && <Text accessibilityRole="alert" style={{ color: colors.danger }}>{labels.saveError}</Text>}
+          {error && <InfoMessage tone="error">{labels.saveError}</InfoMessage>}
         </ScrollView>
         <View style={formStyles.actions}>
           <AppButton title={translations.common.save} nativeGlass variant="primary" rightIcon="check"

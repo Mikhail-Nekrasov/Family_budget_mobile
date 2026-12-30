@@ -1,10 +1,10 @@
+import { InfoMessage } from '@/components/info-message';
 import { hasAccountProfile, warmAccount } from '@/api/account-profile';
-import { useThemeColors } from '@/hooks/use-theme-colors';
 import { addNetworkStateListener, getNetworkStateAsync } from 'expo-network';
 import * as SplashScreen from 'expo-splash-screen';
 import { useSQLiteContext } from 'expo-sqlite';
 import { useEffect, useLayoutEffect, useState, type PropsWithChildren } from 'react';
-import { StyleSheet, Text } from 'react-native';
+import { StyleSheet } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { AppButton } from '@/components/app-button';
@@ -24,7 +24,6 @@ export function ProfileBudgetBootstrap({ children, onPhaseChange }: PropsWithChi
   const database = useSQLiteContext();
   const { user, text, busy, needsSignIn, reauthenticate, signOut, withBudgetSession } = useBudgetAuth();
   const { translations } = useLanguage();
-  const color = useThemeColors().textPrimary;
   const [progress, setProgress] = useState<'checking' | 'ready' | keyof typeof translations.bootstrap>('checking');
   const [retry, setRetry] = useState(0);
   function retryBootstrap() {
@@ -106,7 +105,7 @@ export function ProfileBudgetBootstrap({ children, onPhaseChange }: PropsWithChi
   return (
     <ScreenBackground>
       <SafeAreaView style={styles.content}>
-        <Text accessibilityLiveRegion="polite" style={{ color }}>{translations.bootstrap[progress]}</Text>
+        <InfoMessage tone={progress === 'offline' ? 'info' : 'error'}>{translations.bootstrap[progress]}</InfoMessage>
         {needsSignIn
           ? <AppButton title={text.signInAgain} onPress={reauthenticate} disabled={busy} />
           : <AppButton title={text.retry} onPress={retryBootstrap} disabled={busy} />}
