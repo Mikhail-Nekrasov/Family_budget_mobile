@@ -84,6 +84,9 @@ export function BudgetAuthProvider({ children }: PropsWithChildren) {
   const [error, setError] = useState<string | null>(null);
   const [enqueueSession] = useState(createBudgetSessionQueue);
   const sessionWork = useRef<Promise<void>>(Promise.resolve());
+  // Session traffic serializes cookie access without disabling unrelated controls.
+  const sessionActive = useRef(false);
+  const pendingCheck = useRef<boolean | null>(null);
   const foreground = useRef(false);
   const background = useRef(false);
   const retryReconnect = useRef<(() => void) | null>(null);
@@ -144,7 +147,7 @@ export function BudgetAuthProvider({ children }: PropsWithChildren) {
     let active = true;
     async function reconnect() {
       if (!active) return;
-      if (foreground.current || background.current) {
+      if (foreground.current || sessionActive.current || background.current) {
         retryReconnect.current = () => { void reconnect(); };
         return;
       }
@@ -222,7 +225,10 @@ export function BudgetAuthProvider({ children }: PropsWithChildren) {
     setBusy(true);
     setError(null);
     try {
+      const revision = generation.current;
+      await enqueueSession.settled();
       await sessionWork.current;
+      if (revision !== generation.current) return false;
       const state = await getNetworkStateAsync();
       if (state.isConnected === false || state.isInternetReachable === false) {
         setError(text.offline);
@@ -310,13 +316,12 @@ export function BudgetAuthProvider({ children }: PropsWithChildren) {
     work: (headers: Record<string, string>) => Promise<T>,
   ): Promise<T> {
     if (profileUserId !== userId) throw new Error('Budget profile has changed');
+    if (foreground.current) throw new BudgetSessionBusyError();
     const revision = generation.current;
 
     return enqueueSession(async () => {
       if (revision !== generation.current) throw new Error('Budget profile has changed');
-      if (foreground.current) throw new BudgetSessionBusyError();
-      foreground.current = true;
-      setBusy(true);
+      sessionActive.current = true;
 
       try {
         await sessionWork.current;
@@ -333,9 +338,13 @@ export function BudgetAuthProvider({ children }: PropsWithChildren) {
         }
         throw error;
       } finally {
-        foreground.current = false;
+        sessionActive.current = false;
         retryReconnect.current?.();
-        setBusy(false);
+        if (pendingCheck.current !== null && !foreground.current) {
+          const notified = pendingCheck.current;
+          pendingCheck.current = null;
+          void verifyConsent.current(notified);
+        }
       }
     });
   }, [enqueueSession, profileUserId, eraseLocal]);
@@ -343,10 +352,13 @@ export function BudgetAuthProvider({ children }: PropsWithChildren) {
   async function signOut(appleRevoked = false) {
     if (foreground.current) return;
     foreground.current = true;
-    generation.current += 1;
+    const revision = generation.current;
     setBusy(true);
     setError(null);
     try {
+      await enqueueSession.settled();
+      if (revision !== generation.current) return;
+      generation.current += 1;
       await lockLocalProfile();
       setRevoked(appleRevoked);
       clearAccountProfile();
@@ -368,11 +380,10 @@ export function BudgetAuthProvider({ children }: PropsWithChildren) {
     }
   }
 
-  const pendingCheck = useRef<boolean | null>(null);
   useEffect(() => {
     verifyConsent.current = async (notified) => {
       if (!profile || Platform.OS !== 'ios') return false;
-      if (foreground.current) {
+      if (foreground.current || sessionActive.current) {
         pendingCheck.current = pendingCheck.current || notified;
         return false;
       }
@@ -381,7 +392,7 @@ export function BudgetAuthProvider({ children }: PropsWithChildren) {
         const local = await readLocalProfile();
         if (local?.user.userId !== profile.user.userId || !await consentRevoked(local, notified)) return false;
         if (revision !== generation.current) return false;
-        if (foreground.current) pendingCheck.current = true;
+        if (foreground.current || sessionActive.current) pendingCheck.current = true;
         else await signOut(true);
         return true;
       } catch { return false; }

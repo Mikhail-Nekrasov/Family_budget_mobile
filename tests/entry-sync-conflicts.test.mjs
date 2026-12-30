@@ -711,7 +711,10 @@ test('parks multiple conflicts durably and sends an independent expense on the s
     return Response.json({ id: 3, version: 0, syncId: data.syncId });
   };
 
-  assert.equal(await uploadBudgetChanges(database, {}, () => true), 'complete');
+  let parked = 0;
+  const result = await uploadBudgetChanges(database, {}, () => true, undefined, () => { parked++; });
+  assert.equal(result, 'complete');
+  assert.equal(parked, 2);
   assert.deepEqual(sent.map((item) => item.syncId), [first.syncId, second.syncId, independent.syncId]);
   assert.equal(pending(), 3);
   assert.equal(await claimNextSyncCommand(database), null);
@@ -1375,4 +1378,106 @@ test('moving an expense between accounts debits and credits exactly once', async
   assert.deepEqual(balances(), [9000, 0]);
   await deleteEntry(f.database, f.first.syncId);
   assert.deepEqual(balances(), [9000, 1000]);
+});
+
+async function batchFixture(t, count) {
+  const f = await createFixture(t);
+  for (let i = 0; i < count; i++) await createEntry(f.database, { ...f.input, type: 'EXPENSE', title: 'Meal ' + i });
+  const policy = { limit: 100 };
+  const upload = () => uploadBudgetChanges(f.database, {}, () => true, undefined, undefined, policy);
+  const receipts = new Map();
+  function reply(body) {
+    const data = JSON.parse(body);
+    const { syncId } = data.mutation ?? data;
+    if (!receipts.has(syncId)) receipts.set(syncId, { id: 100 + receipts.size, syncId, version: 0 });
+    return receipts.get(syncId);
+  }
+  function results(commands) {
+    return commands.map(({ commandId, body }) => ({ commandId, status: 201, body: JSON.stringify(reply(body)) }));
+  }
+  return { ...f, policy, upload, reply, results };
+}
+
+test('upload caps a batch at 100 and immediately sends a lone remaining command', async t => {
+  const f = await batchFixture(t, 101);
+  const paths = [];
+  globalThis.testEntryFetch = (url, { body }) => {
+    paths.push(new URL(url).pathname);
+    const { commands } = JSON.parse(body);
+    if (!commands) return Response.json(f.reply(body));
+    assert.equal(commands.length, 100);
+    assert.match(commands[0].action, /^POST (timed\/)?entries$/);
+    return Response.json(f.results(commands));
+  };
+  assert.equal(await f.upload(), 'more');
+  assert.equal(f.pending(), 1);
+  assert.equal(await f.upload(), 'complete');
+  assert.equal(paths.length, 2);
+  assert.equal(paths[0], '/api/sync/batch');
+  assert.equal(f.pending(), 0);
+});
+
+test('lost reply shrinks batch and preserves command IDs and bytes, invalid reply removes nothing', async t => {
+  const f = await batchFixture(t, 4);
+  let original;
+  globalThis.testEntryFetch = (_, { body }) => {
+    original = JSON.parse(body).commands;
+    f.results(original);
+    return Response.json({}, { status: 504 });
+  };
+  await assert.rejects(f.upload());
+  assert.equal(f.policy.limit, 2);
+  globalThis.testEntryFetch = (_, { body }) => Response.json(f.results(JSON.parse(body).commands).reverse());
+  await assert.rejects(f.upload(), /Invalid sync batch/);
+  assert.equal(f.pending(), 4);
+  globalThis.testEntryFetch = (_, { body }) => {
+    const { commands } = JSON.parse(body);
+    assert.deepEqual(commands, original.splice(0, 2));
+    return Response.json(f.results(commands));
+  };
+  assert.equal(await f.upload(), 'more');
+  assert.equal(await f.upload(), 'complete');
+  assert.equal(f.pending(), 0);
+});
+
+for (const legacy of [true, false]) {
+  test(legacy ? 'legacy backend falls back to single requests' : 'retry only the rejected item', async t => {
+    const f = await batchFixture(t, 3);
+    const singles = [];
+    let batch;
+    globalThis.testEntryFetch = (_, { body }) => {
+      const { commands } = JSON.parse(body);
+      if (!commands) {
+        singles.push(body);
+        return Response.json(f.reply(body));
+      }
+      batch = commands;
+      if (legacy) return Response.json({}, { status: 404 });
+      const results = f.results(commands);
+      results[1] = { commandId: commands[1].commandId, status: 409 };
+      return Response.json(results);
+    };
+    assert.equal(await f.upload(), 'complete');
+    assert.deepEqual(singles, legacy ? batch.map(c => c.body) : [batch[1].body]);
+    assert.equal(f.pending(), 0);
+  });
+}
+
+test('leaving the profile while a batch is in flight keeps the queue for safe replay', async t => {
+  const f = await batchFixture(t, 3);
+  let active = true;
+  let sent;
+  globalThis.testEntryFetch = (_, { body }) => {
+    sent = body;
+    active = false;
+    return Response.json(f.results(JSON.parse(body).commands));
+  };
+  await uploadBudgetChanges(f.database, {}, () => active, undefined, undefined, f.policy);
+  assert.equal(f.pending(), 3);
+  globalThis.testEntryFetch = (_, { body }) => {
+    assert.equal(body, sent);
+    return Response.json(f.results(JSON.parse(body).commands));
+  };
+  assert.equal(await f.upload(), 'complete');
+  assert.equal(f.pending(), 0);
 });

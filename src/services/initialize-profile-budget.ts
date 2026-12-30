@@ -378,6 +378,7 @@ export async function initializeProfileBudget(
   await database.withExclusiveTransactionAsync(async (transaction) => {
     if (await isProfileBudgetInitialized(transaction)) return;
     await insertBudget(transaction, budget);
+    if (budget.entries.length >= 1000) await transaction.execAsync('ANALYZE entries');
     await transaction.runAsync(
       'UPDATE sync_state SET initial_sync_complete = 1, download_cursor = ? WHERE id = 1',
       id,

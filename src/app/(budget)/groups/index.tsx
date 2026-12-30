@@ -1,3 +1,4 @@
+import { StartupEmptyLayout, useStartupScreenLayout } from '@/components/startup-layout';
 import { useOffline } from '@/hooks/use-offline';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback, useMemo, useState } from 'react';
@@ -26,7 +27,7 @@ function ReorderableGroupCard({ group, saving }: { group: GroupRow; saving: bool
 
 export default function GroupsScreen() {
   const offline = useOffline();
-  const { groups, ready, order, setOrder, loading, failed, refresh } = useGroupDirectory();
+  const { groups, localReady, ready, order, setOrder, loading, failed, refresh } = useGroupDirectory();
   const { user, needsSignIn, withBudgetSession } = useBudgetAuth();
   const { translations } = useLanguage();
   const labels = translations.groups;
@@ -69,8 +70,10 @@ export default function GroupsScreen() {
       onPress={() => openGroup(String(group.id), group.name)} />
   )), [visible, openGroup]);
 
+  const markReady = useStartupScreenLayout('groups', localReady);
   return (
     <ScreenBackground>
+      <StartupEmptyLayout onLayout={markReady} />
       <SafeAreaView edges={['left', 'right', 'bottom']} style={styles.screen}>
         <View style={styles.top}>
           <AppButton title={labels.create} nativeGlass rightSymbol="＋"

@@ -1,3 +1,4 @@
+import { useManualRefresh } from '@/hooks/use-manual-refresh';
 import { usePendingSave } from '@/hooks/use-pending-save';
 import { showAlert, wholeWords } from '@/components/show-alert';
 import { refreshAccount, useAccountProfile } from '@/api/account-profile';
@@ -56,7 +57,7 @@ function AccountFlow() {
   const { width, height } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const intro = deleteIntroLayout(width, height, insets.top, insets.bottom, getPandaFrame(0), SPLASH_FRAME);
-  const { user, withBudgetSession, signOut, eraseLocal } = useBudgetAuth();
+  const { user, withBudgetSession, signOut, eraseLocal, busy: authBusy } = useBudgetAuth();
   const available = useAppleAvailable();
   const router = useRouter();
   const { groups } = useGroupDirectory();
@@ -76,7 +77,7 @@ function AccountFlow() {
   const [code, setCode] = useState('');
   const [proof, setProof] = useState('');
   const operation = usePendingSave(`security:${user?.userId}`);
-  const busy = operation.busy;
+  const busy = operation.busy || authBusy;
   const [deleting, setDeleting] = useState(false);
   const navigation = useNavigation();
   useEffect(() => {
@@ -106,6 +107,18 @@ function AccountFlow() {
       }
     } catch { setError(a.serverUnavailable); }
   }, [a.serverUnavailable, userId, offline]);
+  const { refreshing, indicator } = useManualRefresh();
+  async function retryProfile() {
+    if (!userId || offline || busy || !indicator.begin()) return;
+    try {
+      await refreshAccount(userId, true);
+      setError('');
+    } catch {
+      setError(a.serverUnavailable);
+    } finally {
+      indicator.finish();
+    }
+  }
   const missing = !profile;
   useFocusEffect(useCallback(() => {
     if (missing || page === 'devices' || page === 'leaveAll') void refresh(false);
@@ -337,7 +350,10 @@ function AccountFlow() {
           <AppButton nativeGlass rightIcon="dataManagement" disabled={busy || !user} title={dataManagement.title}
             onPress={() => router.push('/settings/data')} />
           <AppButton nativeGlass rightIcon="logout" title={a.signOut} onPress={signOut} disabled={busy} />
-          {!profile && !!error && <AppButton nativeGlass title={a.retry} onPress={() => void refresh()} />}
+          {(refreshing || (!profile && !!error)) && (
+            <AppButton nativeGlass title={a.retry} rightIcon="refreshClockwise" spinIcon
+              disabled={disabled || !userId} loading={refreshing} onPress={() => void retryProfile()} />
+          )}
         </>}
         {page === 'devices' && <>
           {profile?.devices.map(d => <View key={d.id} style={{ gap: 6 }}>

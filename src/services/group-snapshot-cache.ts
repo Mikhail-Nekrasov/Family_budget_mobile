@@ -84,17 +84,26 @@ export async function syncGroupCache(database: SQLiteDatabase, userId: string, h
   let changed = await writeGroupCache(database, { groups, eligible: previous?.eligible ?? true });
   const denied = new Set<number>();
   const fresh: { groupId: number; snapshot: GroupSnapshot }[] = [];
-  for (const item of groups) {
+  const positions = new Map(groups.map((item, index) => [item.source.group.id, index]));
+  async function refresh(item: CachedGroup) {
     const groupId = item.source.group.id;
     try {
       const snapshot = await getGroupSnapshot(groupId);
       fresh.push({ groupId, snapshot });
+      const pendingRights = new Map<number, Promise<OperationPermissions | undefined>>();
+      function permissionsFor(id: number) {
+        const previousRequest = pendingRights.get(id);
+        if (previousRequest) return previousRequest;
+        const request = getMyOperationPermissions(groupId, id).catch(() => undefined);
+        pendingRights.set(id, request);
+        return request;
+      }
       const options: Record<number, EntryOptions> = {};
       for (const { account } of snapshot.shares) {
         const [categories, permissions] = await Promise.all([
           listSharedEntryCategories({ groupId, shareId: account.id }).catch(() => undefined),
           account.active && account.accountId != null
-            ? getMyOperationPermissions(groupId, account.accountId).catch(() => undefined) : undefined,
+            ? permissionsFor(account.accountId) : undefined,
         ]);
         const previousOptions = item.options?.[account.id];
         options[account.id] = {
@@ -108,7 +117,7 @@ export async function syncGroupCache(database: SQLiteDatabase, userId: string, h
       if (item.source.group.mode === 'ACTIVE') {
         for (const account of snapshot.accounts) {
           if (account.archivedAt) continue;
-          const rights = await getMyOperationPermissions(groupId, account.id).catch(() => undefined);
+          const rights = await permissionsFor(account.id);
           if (rights) ownedPermissions[account.id] = rights;
         }
       }
@@ -119,6 +128,12 @@ export async function syncGroupCache(database: SQLiteDatabase, userId: string, h
     }
   }
 
+  let next = 0;
+  async function worker() {
+    while (next < groups.length) await refresh(groups[next++]);
+  }
+  await Promise.all(Array.from({ length: Math.min(3, groups.length) }, worker));
+  fresh.sort((a, b) => positions.get(a.groupId)! - positions.get(b.groupId)!);
   const preferences = await importLocalSharedAccountDisplay(userId, fresh.map(({ groupId, snapshot }) => ({
     groupId, accounts: snapshot.shares.map(({ account }) => account),
   })), headers);

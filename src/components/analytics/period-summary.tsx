@@ -1,6 +1,7 @@
+import { summaryLayout } from '@/utils/summary-layout';
 import { useDelayedLoading } from '@/hooks/use-delayed-loading';
 import { useThemeColors } from '@/hooks/use-theme-colors';
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import Svg, { Circle } from 'react-native-svg';
 
@@ -22,6 +23,9 @@ import {
 } from '@/utils/summary-ring';
 
 type Props = {
+  renderFilters: (compact: boolean) => ReactNode;
+  availableHeight: number;
+  filtered: boolean;
   size: number;
   currency: string;
   income: number | null;
@@ -30,7 +34,7 @@ type Props = {
   failed: boolean;
 };
 
-export function PeriodSummary({ size, currency, income, expenses, loading, failed }: Props) {
+export function PeriodSummary({ renderFilters, availableHeight, filtered, size, currency, income, expenses, loading, failed }: Props) {
   const showLoadingNotice = useDelayedLoading(loading);
   const [selected, setSelected] = useState<SummarySelection | null>(null);
   const { locale, translations } = useLanguage();
@@ -38,6 +42,8 @@ export function PeriodSummary({ size, currency, income, expenses, loading, faile
   const available = income !== null && expenses !== null;
   const savings = available ? Math.max(0, income - expenses) : null;
   const over = available && expenses > income;
+  const [detailsHeight, setDetailsHeight] = useState(0);
+  const { compact, gap } = summaryLayout(size, availableHeight, detailsHeight, filtered, over);
   const ratio = available && income > 0 ? expenses / income : null;
   const splitRing = available && expenses > 0 && expenses < income;
   const sectors = available ? summarySectors(income, expenses) : [];
@@ -74,9 +80,9 @@ export function PeriodSummary({ size, currency, income, expenses, loading, faile
   }
 
   return (
-    <View style={styles.content}>
+    <View>
       <View
-        style={[styles.chart, { width: size, height: size }]}
+        style={[styles.chart, { width: size, height: size, marginBottom: gap }]}
         accessible
         accessibilityLabel={`${shown.label}: ${notice ?? amount(shown.value)}`}
         accessibilityRole={selectable ? 'adjustable' : undefined}
@@ -142,34 +148,37 @@ export function PeriodSummary({ size, currency, income, expenses, loading, faile
           />
         )}
       </View>
-      {rows.map((row) => (
-        <View key={row.kind} style={[styles.row, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-          <View style={styles.labelGroup}>
-            <SummaryIcon kind={row.kind} color={row.color} />
-            <Text style={[styles.label, { color: colors.textPrimary }]}>{row.label}</Text>
+      {renderFilters(compact)}
+      <View style={{ gap, marginTop: gap }}
+        onLayout={event => setDetailsHeight(event.nativeEvent.layout.height)}>
+        {rows.map((row) => (
+          <View key={row.kind} style={[styles.row, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+            <View style={styles.labelGroup}>
+              <SummaryIcon kind={row.kind} color={row.color} />
+              <Text style={[styles.label, { color: colors.textPrimary }]}>{row.label}</Text>
+            </View>
+            <MetricValues
+              amount={amount(row.value)}
+              share={row.share === null ? undefined : percent.format(row.share)}
+              textColor={colors.textPrimary}
+              shareColor={colors.textSummary}
+            />
           </View>
-          <MetricValues
-            amount={amount(row.value)}
-            share={row.share === null ? undefined : percent.format(row.share)}
-            textColor={colors.textPrimary}
-            shareColor={colors.textSummary}
-          />
-        </View>
-      ))}
-      {over && (
-        <View style={styles.warning}>
-          <Text accessibilityLiveRegion="polite" style={[styles.message, { color: colors.textSummary }]}>
-            {translations.analytics.analyticsOverspent}
-          </Text>
-        </View>
-      )}
+        ))}
+        {over && (
+          <View style={[styles.warning, { backgroundColor: colors.surface }]}>
+            <Text accessibilityLiveRegion="polite" style={[styles.message, { color: colors.textSummary }]}>
+              {translations.analytics.analyticsOverspent}
+            </Text>
+          </View>
+        )}
+      </View>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  content: { gap: 8 },
-  chart: { alignSelf: 'center', marginBottom: 8 },
+  chart: { alignSelf: 'center' },
   row: { flexDirection: 'row', alignItems: 'center', minHeight: 56, paddingHorizontal: 11, paddingVertical: 12, borderWidth: 1, borderRadius: 16 },
   labelGroup: { flex: ANALYTICS_LABEL_FLEX, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 8 },
   label: { flex: 1, marginRight: 8, fontSize: 16, fontWeight: '500' },

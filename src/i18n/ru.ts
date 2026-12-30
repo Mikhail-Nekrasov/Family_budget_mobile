@@ -140,6 +140,8 @@ export const ru: Messages = {
       invalid: "Ссылка недействительна или уже использована",
       copyError: "Не удалось скопировать ссылку",
       shareError: "Не удалось открыть меню отправки",
+      loadError: 'Не удалось загрузить приглашение',
+      joinError: 'Не удалось отправить заявку на вступление',
       reload: "Обновить",
       limit: "Достигнут лимит в 10 приглашений",
       item: (group: string) => `Приглашение в группу «${group}»`,
@@ -256,6 +258,7 @@ export const ru: Messages = {
     allCategories: 'Все категории',
     selectedAccounts: (count: number) => `Счета · ${count}`,
     selectedCategories: (count: number) => `Категории · ${count}`,
+    toChart: 'Вернуться к диаграмме',
     resetFilters: 'Сбросить фильтры',
     closeFilter: 'Закрыть фильтр',
     filterHint: 'Без отметок — показывать всё'

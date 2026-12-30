@@ -27,6 +27,7 @@ export const BudgetSyncStatus = createContext<{
   refresh: () => void;
   refreshFromServer: () => Promise<void>;
   checkingNetwork: boolean;
+  manualRefreshing: boolean;
   conflicts: SyncConflict[];
   resolveConflict: (conflict: SyncConflict, choice: 'local' | 'server') => Promise<void>;
 }>({
@@ -35,6 +36,7 @@ export const BudgetSyncStatus = createContext<{
   refresh: () => undefined,
   refreshFromServer: async () => undefined,
   checkingNetwork: false,
+  manualRefreshing: false,
   conflicts: [],
   resolveConflict: async () => undefined,
 });

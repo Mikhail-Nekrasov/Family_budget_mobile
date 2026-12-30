@@ -140,6 +140,8 @@ export const es: Messages = {
       invalid: "Enlace no válido o ya utilizado",
       copyError: "No se pudo copiar el enlace",
       shareError: "No se pudo abrir el menú",
+      loadError: 'No se pudo cargar la invitación',
+      joinError: 'No se pudo enviar la solicitud de acceso',
       reload: "Actualizar",
       limit: "Límite de 10 invitaciones alcanzado",
       item: (group: string) => `Invitación al grupo «${group}»`,
@@ -256,6 +258,7 @@ export const es: Messages = {
     allCategories: "Todas las categorías",
     selectedAccounts: (count: number) => `Cuentas · ${count}`,
     selectedCategories: (count: number) => `Categorías · ${count}`,
+    toChart: 'Volver al gráfico',
     resetFilters: "Restablecer filtros",
     closeFilter: "Cerrar filtro",
     filterHint: "Deja todo sin marcar para mostrarlo todo"

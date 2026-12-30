@@ -140,6 +140,8 @@ export const fr: Messages = {
       invalid: "Lien invalide ou déjà utilisé",
       copyError: "Impossible de copier le lien",
       shareError: "Partage indisponible",
+      loadError: 'Impossible de charger l’invitation',
+      joinError: 'Impossible d’envoyer la demande d’adhésion',
       reload: "Actualiser",
       limit: "Limite de 10 invitations atteinte",
       item: (group: string) => `Invitation au groupe « ${group} »`,
@@ -256,6 +258,7 @@ export const fr: Messages = {
     allCategories: "Toutes les catégories",
     selectedAccounts: (count: number) => `Comptes · ${count}`,
     selectedCategories: (count: number) => `Catégories · ${count}`,
+    toChart: 'Revenir au graphique',
     resetFilters: "Réinitialiser les filtres",
     closeFilter: "Fermer le filtre",
     filterHint: "Ne cochez rien pour tout afficher"

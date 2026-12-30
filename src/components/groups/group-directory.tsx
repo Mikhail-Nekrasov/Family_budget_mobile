@@ -12,6 +12,7 @@ export type GroupDirectoryItem = Group & { members: GroupMember[] };
 type Directory = { groups: GroupDirectoryItem[]; order: GroupOrder };
 type DirectoryContext = Directory & GroupInbox & {
   ready: boolean;
+  localReady: boolean;
   previews: ReturnType<typeof createPreviewCache>;
   preferences: ReadonlyMap<number, boolean>;
   rememberPreference: (id: number, enabled: boolean) => void;
@@ -36,6 +37,7 @@ function DirectoryProvider({ children, userId }: PropsWithChildren<{ userId?: st
   const database = useSQLiteContext();
   const [previews] = useState(createPreviewCache);
   const [directory, setDirectory] = useState(empty);
+  const [loadedProfile, setLoadedProfile] = useState<typeof userId>();
   const [ready, setReady] = useState(false);
   const [preferences, setPreferences] = useState<ReadonlyMap<number, boolean>>(() => new Map());
   const rememberPreference = useCallback((id: number, enabled: boolean) => {
@@ -61,7 +63,8 @@ function DirectoryProvider({ children, userId }: PropsWithChildren<{ userId?: st
         }
         return values;
       });
-    }).catch(() => { /* An unreadable snapshot must not prevent a network refresh. */ });
+    }).catch(() => { /* An unreadable snapshot must not prevent a network refresh. */ })
+      .finally(() => { if (live) setLoadedProfile(userId); });
     return () => { live = false; };
   }, [database, userId]);
   const [loading, setLoading] = useState(false);
@@ -159,7 +162,7 @@ function DirectoryProvider({ children, userId }: PropsWithChildren<{ userId?: st
     ++orderVersion.current;
     setDirectory(current => ({ ...current, order }));
   };
-  return <Context.Provider value={{ ...directory, ready, preferences, rememberPreference, previews, ...inbox, requests, inboxCount, inboxReady, inboxFailed, invalidateInbox, loading, failed, refresh, setOrder, waitForRefresh, refreshInvitations, removeInvitation }}>{children}</Context.Provider>;
+  return <Context.Provider value={{ ...directory, ready, localReady: !userId || loadedProfile === userId, preferences, rememberPreference, previews, ...inbox, requests, inboxCount, inboxReady, inboxFailed, invalidateInbox, loading, failed, refresh, setOrder, waitForRefresh, refreshInvitations, removeInvitation }}>{children}</Context.Provider>;
 }
 
 export function useGroupDirectory() {

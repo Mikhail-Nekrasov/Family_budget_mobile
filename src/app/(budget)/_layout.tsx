@@ -28,6 +28,28 @@ export default function BudgetDrawerLayout() {
 
   return (
     <Drawer
+      screenListeners={({ route, navigation }) => ({
+        drawerItemPress: event => {
+          const name = route.name;
+          if (name === 'groups' && offline) {
+            event.preventDefault();
+            return;
+          }
+          // Never dispatch from an unfocused, preloaded child. Changing the
+          // drawer route closes the drawer. Reselecting the same item does not.
+          event.preventDefault();
+          if (navigation.isFocused()) navigation.closeDrawer();
+          switch (name) {
+            case 'index': router.navigate('/'); break;
+            case 'accounts': router.navigate('/accounts'); break;
+            case 'categories': router.navigate('/categories'); break;
+            case 'exchange-rates': router.navigate('/exchange-rates/rates'); break;
+            case 'settings': router.navigate('/settings'); break;
+            case 'analytics': router.navigate({ pathname: '/analytics/overview', params: { fromGroup: '' } }); break;
+            case 'groups': router.navigate('/groups'); break;
+          }
+        },
+      })}
       drawerContent={(props) => <BudgetDrawerContent {...props} />}
       screenOptions={{
         drawerLabelStyle: { fontSize: 18, fontWeight: '500' },
@@ -83,14 +105,8 @@ export default function BudgetDrawerLayout() {
 
       <Drawer.Screen
         name="analytics"
-        listeners={({ navigation }) => ({
-          drawerItemPress: (event) => {
-            event.preventDefault();
-            router.navigate({ pathname: '/analytics/overview', params: { fromGroup: '' } });
-            navigation.closeDrawer();
-          },
-        })}
         options={{
+          lazy: false,
           drawerLabel: translations.navigation.analytics,
           drawerIcon: ({ color }) => <DrawerIcon name="analytics" color={color} />,
           title: translations.navigation.analytics,
@@ -100,15 +116,8 @@ export default function BudgetDrawerLayout() {
 
       <Drawer.Screen
         name="groups"
-        listeners={({ navigation }) => ({
-          drawerItemPress: (event) => {
-            event.preventDefault();
-            if (offline) return;
-            router.navigate('/groups');
-            navigation.closeDrawer();
-          },
-        })}
         options={{
+          lazy: false,
           popToTopOnBlur: true,
           drawerLabel: ({ color }) => (
             <View style={{ flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', opacity: offline ? 0.45 : 1 }}>

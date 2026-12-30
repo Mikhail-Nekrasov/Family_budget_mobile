@@ -28,7 +28,7 @@ export default function ExchangeRatesScreen() {
   const preferencesFailed = preferencesStatus === 'error';
   const [historical, setHistorical] = useState(false);
   const [date, setDate] = useState(() => new Date(new Date().getFullYear(), 0, 1));
-  const { data, loading, failed, online, refresh, localReady } = useExchangeRateList(
+  const { data, loading, failed, online, refresh, refreshing, localReady } = useExchangeRateList(
     historical ? localDateKey(date) : null,
   );
   const rows = useMemo(
@@ -63,10 +63,11 @@ export default function ExchangeRatesScreen() {
             <AppButton
               title={translations.exchangeRates.ratesRefresh}
               keepTitleCentered
-              rightIcon="refresh"
+              rightIcon="refreshClockwise"
+              spinIcon
               nativeGlass
               disabled={!online}
-              loading={loading}
+              loading={refreshing}
               onPress={refresh}
             />
           )}

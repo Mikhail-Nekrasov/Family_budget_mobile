@@ -1,5 +1,6 @@
 import type { SQLiteDatabase } from 'expo-sqlite';
 
+import { apiRequest } from '@/api/api-client';
 import { ApiError } from '@/api/api-error';
 import { sendWithDependencyRecovery } from '@/services/restore-sync-dependency';
 import { BudgetEntityConflictError, mergeBudgetEntityVersions, readBudgetEntityConflict, resolveBudgetEntityConflict } from '@/services/budget-entity-conflict';
@@ -11,6 +12,8 @@ import { readSyncCommandResponse } from '@/api/sync-command-request';
 import {
   acknowledgeSyncCommand,
   claimNextSyncCommand,
+  claimSyncBatch,
+  type ClaimedSyncCommand,
   getPendingSyncCommands,
 } from '@/repositories/sync-outbox-repository';
 
@@ -36,18 +39,79 @@ export async function getBudgetUploadState(database: SQLiteDatabase): Promise<'b
   return state.hasCommands ? 'ready' : 'idle';
 }
 
+function wireCommand({ commandId, request }: ClaimedSyncCommand) {
+  const parts = request.path.slice('/api/sync/'.length).split('/');
+  const index = parts.indexOf(commandId);
+  if (!request.path.startsWith('/api/sync/') || index < 1) throw new Error('Invalid sync path');
+  parts.splice(index, 1);
+  return { commandId, action: request.method + ' ' + parts.join('/'), body: request.body };
+}
+
+async function submitBatch(
+  database: SQLiteDatabase, headers: Record<string, string>, commands: ClaimedSyncCommand[],
+  policy: { limit: number }, shouldContinue: () => boolean,
+) {
+  let results: unknown;
+  try {
+    results = await apiRequest('/api/sync/batch', {
+      method: 'POST', headers, body: JSON.stringify({ commands: commands.map(wireCommand) }),
+    });
+  } catch (error) {
+    const status = error instanceof ApiError ? error.status : 0;
+    if ([404, 405, 501].includes(status)) {
+      policy.limit = 1;
+      return commands.slice(0, BATCH_SIZE);
+    }
+    if ([408, 413, 504].includes(status) || (error instanceof Error && error.message === 'Request timed out')) {
+      policy.limit = Math.max(1, Math.floor(commands.length / 2));
+      if (status === 413) return [];
+    }
+    throw error;
+  }
+
+  // Validate the entire reply before removing even one durable command.
+  if (!Array.isArray(results) || results.length !== commands.length) throw new Error('Incomplete sync batch');
+  const receipts = results.map((item, index) => {
+    const command = commands[index];
+    if (item?.commandId !== command.commandId || !Number.isInteger(item.status)
+        || item.status < 200 || item.status > 599) throw new Error('Invalid sync batch result');
+    return item.status < 300 ? readSyncCommandResponse(command, JSON.parse(item.body)) : null;
+  });
+  const retry: ClaimedSyncCommand[] = [];
+  for (const [index, command] of commands.entries()) {
+    if (!shouldContinue()) break;
+    const receipt = receipts[index];
+    if (receipt) await acknowledgeSyncCommand(database, command.commandId, receipt);
+    else retry.push(command); // Use the original error payload and conflict handling via single replay.
+  }
+  return retry;
+}
+
 /** Run one batch within the profile's authenticated session. */
 export async function uploadBudgetChanges(
   database: SQLiteDatabase,
   headers: Record<string, string>,
   shouldContinue: () => boolean,
   onRestoredLocalEntity?: () => void,
+  onConflictParked?: () => void,
+  batch?: { limit: number },
 ): Promise<BudgetUploadResult> {
   const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
 
-  for (let sent = 0; sent < BATCH_SIZE; sent++) {
+  let ready: ClaimedSyncCommand[] = [];
+  if (batch && batch.limit > 1 && shouldContinue()) {
+    ready = await claimSyncBatch(database, batch.limit, timeZone);
     if (!shouldContinue()) return 'complete';
-    const command = await claimNextSyncCommand(database, timeZone);
+    if (ready.length > 1) {
+      ready = await submitBatch(database, headers, ready, batch, shouldContinue);
+      if (!shouldContinue()) return 'complete';
+      if (!ready.length) return (await getPendingSyncCommands(database, 1)).length ? 'more' : 'complete';
+    }
+  }
+
+  for (let sent = 0; sent < (ready.length || BATCH_SIZE); sent++) {
+    if (!shouldContinue()) return 'complete';
+    const command = ready[sent] ?? await claimNextSyncCommand(database, timeZone);
     if (!command) {
       return (await getPendingSyncCommands(database, 1)).length && !(await listSyncConflicts(database)).length
         ? 'blocked' : 'complete';
@@ -150,6 +214,7 @@ export async function uploadBudgetChanges(
         // Preserve the full conflict for an explicit decision.
       }
       await parkSyncConflict(database, command.commandId, error.conflict);
+      onConflictParked?.();
     }
   }
 

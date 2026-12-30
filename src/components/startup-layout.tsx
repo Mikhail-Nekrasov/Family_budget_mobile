@@ -1,11 +1,12 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
+import { reportDelayedScreens } from '@/services/startup-diagnostics';
 import { Platform, StyleSheet, View } from 'react-native';
 
 import { useBudgetAuth } from '@/components/budget-auth';
 import { AnimatedSplashOverlay } from '@/components/animated-icon';
 
-const STARTUP_SCREENS = ['home', 'accounts', 'categories', 'exchangeRates', 'settings'] as const;
-const STARTUP_TIMEOUT_MS = 2_000;
+const STARTUP_SCREENS = ['home', 'accounts', 'categories', 'exchangeRates', 'settings', 'analytics', 'groups'] as const;
+const STARTUP_TIMEOUT_MS = 3_000;
 type StartupScreen = (typeof STARTUP_SCREENS)[number];
 
 export const startupPreloadEnabled = Platform.OS !== 'web';
@@ -37,6 +38,7 @@ export function StartupLayout({ children, phase }: { children: ReactNode; phase:
     if (ready || phase !== 'navigation') return;
     const timer = setTimeout(() => {
       if (finished.current) return;
+      if (__DEV__) reportDelayedScreens([...pending.current]);
       finished.current = true;
       setReady(true);
     }, STARTUP_TIMEOUT_MS);

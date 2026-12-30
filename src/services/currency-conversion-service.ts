@@ -2,11 +2,16 @@ import type { ExchangeRateSnapshot } from '@/models/exchange-rate-snapshot';
 
 export type ConversionRates = Pick<ExchangeRateSnapshot, 'baseCurrency' | 'rates'>;
 
+const fractionDigits = new Map<string, number>();
 function getFractionDigits(currencyCode: string): number {
-  return new Intl.NumberFormat('en', {
+  const cached = fractionDigits.get(currencyCode);
+  if (cached !== undefined) return cached;
+  const digits = new Intl.NumberFormat('en', {
     style: 'currency',
     currency: currencyCode,
   }).resolvedOptions().maximumFractionDigits ?? 2;
+  fractionDigits.set(currencyCode, digits);
+  return digits;
 }
 
 // Use integer arithmetic for rounding; 1.005 must not turn into 1.00.

@@ -27,6 +27,7 @@ export type EntryQuery = {
   to?: Date;
   accountSyncIds?: readonly string[];
   categorySyncIds?: readonly string[];
+  page?: { size: number; after?: Pick<Entry, 'dateTime' | 'syncId'> };
 };
 
 export type RecentEntryUsage = {
@@ -49,7 +50,7 @@ const ENTRY_COLUMNS = `
   created_by_username AS createdByUsername
 `;
 
-function formatLocalDateTime(value: Date): string {
+export function formatLocalDateTime(value: Date): string {
   if (
     !Number.isFinite(value.getTime()) ||
     value.getFullYear() < 1 ||
@@ -129,12 +130,23 @@ export async function getEntries(
     parameters.push(...query.categorySyncIds);
   }
 
+  if (query.page) {
+    if (!Number.isSafeInteger(query.page.size) || query.page.size < 1) throw new RangeError('Invalid page size');
+    const cursor = query.page.after;
+    if (cursor) {
+      conditions.push('(date_time < ? OR (date_time = ? AND sync_id > ?))');
+      parameters.push(cursor.dateTime, cursor.dateTime, cursor.syncId);
+    }
+    parameters.push(String(query.page.size));
+  }
+
   return database.getAllAsync<Entry>(
     `
       SELECT ${ENTRY_COLUMNS}
       FROM entries
       WHERE ${conditions.join(' AND ')}
       ORDER BY date_time DESC, sync_id
+      ${query.page ? 'LIMIT ?' : ''}
     `,
     ...parameters,
   );

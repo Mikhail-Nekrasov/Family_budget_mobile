@@ -1,6 +1,10 @@
 import { ThemedGlassView } from '@/components/themed-glass-view';
 import { useThemeColors } from '@/hooks/use-theme-colors';
 import { ActionIcon, type ActionIconName } from '@/components/icons/action-icon';
+import { useEffect } from 'react';
+import Animated, {
+  cancelAnimation, Easing, useAnimatedStyle, useReducedMotion, useSharedValue, withRepeat, withTiming,
+} from 'react-native-reanimated';
 import { BlurView } from 'expo-blur';
 import {
   isGlassEffectAPIAvailable,
@@ -21,6 +25,7 @@ type AppButtonProps = {
   onPress: () => void;
   disabled?: boolean;
   loading?: boolean;
+  spinIcon?: boolean;
   rightSymbol?: string;
   titleSuffix?: string;
   rightIcon?: ActionIconName;
@@ -29,20 +34,39 @@ type AppButtonProps = {
   keepTitleCentered?: boolean;
   compact?: boolean;
   iconOnly?: boolean;
+  smallCircle?: boolean;
   titleOffsetX?: number;
 };
+
+function SpinningIcon({ name, color }: { name: ActionIconName; color: string }) {
+  const angle = useSharedValue(0);
+  const reduced = useReducedMotion();
+  const style = useAnimatedStyle(() => ({ transform: [{ rotate: `${angle.value}deg` }] }));
+  useEffect(() => {
+    if (reduced) return;
+    angle.set(withRepeat(withTiming(360, { duration: 1000, easing: Easing.linear }), -1, false));
+    return () => cancelAnimation(angle);
+  }, [angle, reduced]);
+  return (
+    <Animated.View style={style}>
+      <ActionIcon name={name} color={color} />
+    </Animated.View>
+  );
+}
 
 export function AppButton({
   title,
   onPress,
   disabled = false,
   loading = false,
+  spinIcon = false,
   rightSymbol,
   titleSuffix,
   rightIcon,
   keepTitleCentered = false,
   compact = false,
   iconOnly = false,
+  smallCircle = false,
   nativeGlass = false,
   variant = 'default',
   titleOffsetX = 0,
@@ -76,12 +100,14 @@ export function AppButton({
         disabled: unavailable,
         busy: loading,
       }}
+      hitSlop={iconOnly && smallCircle ? { top: 16, right: 16 } : undefined}
       disabled={unavailable}
       onPress={onPress}
       style={({ pressed }) => [
         styles.button,
         compact && styles.compact,
         iconOnly && styles.iconOnly,
+        iconOnly && smallCircle && styles.smallCircle,
         {
           opacity: unavailable ? 0.45 : pressed ? 0.75 : 1,
           transform: [
@@ -178,10 +204,12 @@ export function AppButton({
           importantForAccessibility="no-hide-descendants"
           style={!iconOnly && styles.actionIcon}
         >
-          {loading ? (
+          {loading && spinIcon ? (
+            <SpinningIcon name={rightIcon} color={palette.text} />
+          ) : loading ? (
             <ActivityIndicator color={palette.text} size="small" />
           ) : (
-            <ActionIcon name={rightIcon} color={palette.text} />
+            <ActionIcon name={rightIcon} color={palette.text} size={iconOnly && smallCircle ? 14 : 20} />
           )}
         </View>
       )}
@@ -223,6 +251,7 @@ const styles = StyleSheet.create({
     borderRadius: 12,
     overflow: 'hidden',
   },
+  smallCircle: { width: 32, height: 32, minHeight: 32, borderRadius: 16 },
   iconOnly: { width: 48, height: 48, padding: 0, paddingHorizontal: 0, paddingVertical: 0 },
   compact: { paddingHorizontal: 6, paddingVertical: 6, gap: 4 },
   compactLabel: { fontSize: 14, flexShrink: 1 },

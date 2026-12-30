@@ -1,6 +1,7 @@
+import { chartBands } from '@/utils/chart-bands';
 import { useDelayedLoading } from '@/hooks/use-delayed-loading';
 import { useLanguage } from '@/hooks/use-language';
-import { useId, useState } from 'react';
+import { memo, useId, useState } from 'react';
 import {
   Pressable,
   StyleSheet,
@@ -22,6 +23,7 @@ export type ChartSegment = {
 };
 
 type Props = {
+  selectionKey?: string;
   segments: ChartSegment[];
   label: string;
   currencyCode: string;
@@ -35,10 +37,14 @@ type Props = {
 };
 
 
-export function CategoryChart({ segments, label, currencyCode, textColor, mutedColor, trackColor, size = 240, available = true, loading = false, totalAmountMinor }: Props) {
+export const CategoryChart = memo(ChartContent);
+
+function ChartContent({ selectionKey, segments, label, currencyCode, textColor, mutedColor, trackColor, size = 240, available = true, loading = false, totalAmountMinor }: Props) {
   const showLoadingNotice = useDelayedLoading(loading);
   const { locale, translations } = useLanguage();
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [selection, setSelection] = useState<{ key?: string; id: string | null }>({ key: selectionKey, id: null });
+  if (selection.key !== selectionKey) setSelection({ key: selectionKey, id: null });
+  const selectedId = selection.key === selectionKey ? selection.id : null;
 
   const dotPatternId = `category-dots-${useId().replace(/[^a-zA-Z0-9_-]/g, '')}`;
 
@@ -86,13 +92,15 @@ export function CategoryChart({ segments, label, currencyCode, textColor, mutedC
   const shiftX = isShifted ? Math.cos(midpoint) * shift : 0;
   const shiftY = isShifted ? Math.sin(midpoint) * shift : 0;
 
-  const sectorsToDraw = selectedRange
-    ? [...sectorRanges.filter((range) => range !== selectedRange), selectedRange]
-    : sectorRanges;
+  const background = selectedRange ? sectorRanges.filter(range => range !== selectedRange) : sectorRanges;
+  const bands = canSelect ? chartBands(background, total, circumference) : null;
+  const sectorsToDraw = bands
+    ? (selectedRange ? [selectedRange] : [])
+    : (selectedRange ? [...background, selectedRange] : sectorRanges);
 
   function selectSegment(nextId: string | null) {
     if (nextId !== (selectedSegment?.id ?? null)) {
-      setSelectedId(nextId);
+      setSelection({ key: selectionKey, id: nextId });
       playSelectionFeedback();
     }
   }
@@ -175,6 +183,12 @@ export function CategoryChart({ segments, label, currencyCode, textColor, mutedC
             />
           )}
 
+          {bands?.map(({ color, offset, dash }) => (
+            <Circle key={color ?? 'pattern'} cx={100} cy={100} r={radius}
+              fill="none" stroke={color ?? `url(#${dotPatternId})`} strokeWidth={ringWidth}
+              strokeOpacity={selectedRange ? 0.45 : 1} strokeDasharray={dash} strokeDashoffset={offset}
+              rotation={-90} originX={100} originY={100} />
+          ))}
           {canSelect && sectorsToDraw.map(({ segment, start }) => {
             const weight = Math.abs(segment.amountMinor);
             const length = weight / total * circumference;

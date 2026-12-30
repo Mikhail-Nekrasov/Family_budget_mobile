@@ -1,3 +1,4 @@
+import { useManualRefresh } from '@/hooks/use-manual-refresh';
 import { usePendingSave } from '@/hooks/use-pending-save';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
@@ -37,7 +38,8 @@ function Invitation({ token }: { token: string }) {
   const [cached, setCached] = useState<LinkPreview>();
   const [slow, setSlow] = useState(false);
   const [preview, setPreview] = useState<LinkPreview>();
-  const [requestError, setError] = useState('');
+  const { refreshing, indicator } = useManualRefresh();
+  const [requestError, setError] = useState<'' | 'invalid' | 'loadError' | 'joinError' | 'pending'>('');
   const [attempt, retry] = useState(0);
   const operation = usePendingSave(`join:${uid}:${preview?.groupId}`);
   const busy = operation.busy;
@@ -46,10 +48,16 @@ function Invitation({ token }: { token: string }) {
 
   const validToken = /^[\w-]{43}$/.test(token);
   const error = !validToken ? copy.invalid :
-    !uid || needsSignIn || offline ? labels.inviteError : requestError;
+    !uid || needsSignIn || offline ? copy.loadError :
+    requestError === 'pending' ? labels.invitePending : requestError ? copy[requestError] : '';
+  const canRetry = error === copy.loadError || error === copy.joinError;
+
+  useEffect(() => {
+    if (offline || !uid || needsSignIn) indicator.finish();
+  }, [offline, uid, needsSignIn, indicator]);
 
   function reload() {
-    setError('');
+    if (!uid || needsSignIn || offline || !indicator.begin()) return;
     setSlow(false);
     setCached(undefined);
     setPreview(undefined);
@@ -70,6 +78,7 @@ function Invitation({ token }: { token: string }) {
       result => {
         if (!live) return;
         settled = true;
+        indicator.finish();
         clearTimeout(timer);
         void key.then(hash => { if (live && hash) previews.save(hash, result, Date.now()); });
         setError('');
@@ -78,14 +87,15 @@ function Invitation({ token }: { token: string }) {
       reason => {
         if (!live) return;
         settled = true;
+        indicator.finish();
         clearTimeout(timer);
         previews.clear();
         setCached(undefined);
-        setError(reason instanceof ApiError && reason.status === 404 ? copy.invalid : labels.inviteError);
+        setError(reason instanceof ApiError && reason.status === 404 ? 'invalid' : 'loadError');
       },
     );
     return () => { live = false; clearTimeout(timer); };
-  }, [uid, token, validToken, needsSignIn, offline, withBudgetSession, attempt, previews, copy.invalid, labels.inviteError]);
+  }, [uid, token, validToken, needsSignIn, offline, withBudgetSession, attempt, previews, indicator]);
 
   async function submit() {
     if (!uid || !preview || pending.current || offline || needsSignIn) return;
@@ -114,15 +124,15 @@ function Invitation({ token }: { token: string }) {
     } catch (reason) {
       if (!task.visible()) return;
       setPreview(undefined);
-      setError(reason instanceof ApiError && reason.status === 404 ? copy.invalid :
-        reason instanceof ApiError && reason.status === 409 ? labels.invitePending : labels.inviteError);
+      setError(reason instanceof ApiError && reason.status === 404 ? 'invalid' :
+        reason instanceof ApiError && reason.status === 409 ? 'pending' : 'joinError');
     } finally {
       pending.current = false;
       task.finish();
     }
   }
 
-  if (!preview && !error) {
+  if (!preview && !error && !refreshing) {
     return <ScreenBackground>
       <SafeAreaView edges={['left', 'right', 'bottom']} style={{ flex: 1 }}>
         <FormHeader title={labels.invitation} onBack={leave} disabled={false} />
@@ -139,16 +149,17 @@ function Invitation({ token }: { token: string }) {
     <SafeAreaView edges={['left', 'right', 'bottom']} style={{ flex: 1 }}>
       <FormHeader title={labels.invitation} onBack={leave} disabled={false} />
       <ScrollView contentContainerStyle={{ padding: 20, gap: 16 }}>
-        {preview && !error
+        {preview && !error && !refreshing
           ? <GroupInviteCard invitation={preview} title={copy.from(preview.invitedBy, preview.name)} expiresLabel={copy.expires} />
-          : <Text style={{ color: colors.textPrimary }}>{error || translations.common.loading}</Text>}
-        {preview?.member && !error && (
+          : <Text style={{ color: colors.textPrimary }}>{refreshing ? translations.common.loading : error || translations.common.loading}</Text>}
+        {preview?.member && !error && !refreshing && (
           <Text style={{ color: colors.textSecondary, textAlign: 'center' }}>{copy.memberNotice}</Text>
         )}
-        {preview && !error && <AppButton nativeGlass variant="primary" loading={busy} disabled={offline || busy}
+        {preview && !error && !refreshing && <AppButton nativeGlass variant="primary" loading={busy} disabled={offline || busy}
           title={preview.member ? copy.open : copy.join} onPress={() => void submit()} />}
-        {error === labels.inviteError && <AppButton title={copy.reload} disabled={offline || !uid || needsSignIn} onPress={reload} />}
-        <AppButton title={translations.common.cancel} disabled={busy} onPress={leave} />
+        {(canRetry || refreshing) && <AppButton nativeGlass rightIcon="refreshClockwise" spinIcon title={copy.reload}
+          loading={refreshing} disabled={offline || !uid || needsSignIn} onPress={reload} />}
+        <AppButton nativeGlass rightIcon="cancel" title={translations.common.cancel} disabled={busy} onPress={leave} />
       </ScrollView>
     </SafeAreaView>
   </ScreenBackground>;

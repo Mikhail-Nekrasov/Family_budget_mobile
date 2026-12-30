@@ -17,7 +17,7 @@ import { languages, type Language } from '@/i18n/languages';
 const languageOptions = Object.keys(languages) as Language[];
 
 export default function LanguageScreen() {
-  const { language, setLanguage, translations } = useLanguage();
+  const { language, setLanguage } = useLanguage();
   const { user } = useBudgetAuth();
   const colors = useThemeColors();
   const insets = useSafeAreaInsets();
@@ -34,10 +34,6 @@ export default function LanguageScreen() {
           automaticallyAdjustsScrollIndicatorInsets={false}
           contentInsetAdjustmentBehavior="never"
           contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + 20 }]}>
-          <Text style={[styles.sectionTitle, { color: colors.textPrimary }]}>
-            {translations.settings.language}
-          </Text>
-
           <View style={styles.options}>
             {languageOptions.map((code) => {
               const selected = language === code;
@@ -101,10 +97,6 @@ const styles = StyleSheet.create({
   content: {
     padding: 20,
     gap: 16,
-  },
-  sectionTitle: {
-    fontSize: 18,
-    fontWeight: '600',
   },
   options: {
     gap: 10,

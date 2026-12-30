@@ -13,6 +13,7 @@ import { AppButton } from '@/components/app-button';
 import { useBudgetAuth } from '@/components/budget-auth';
 import { ScreenBackground } from '@/components/screen-background';
 import { StartupEmptyLayout, useStartupScreenLayout } from '@/components/startup-layout';
+import { canRefreshBudget } from '@/services/budget-upload-scheduler';
 import { useBudgetSyncStatus } from '@/hooks/use-budget-download-revision';
 import { usePrimaryCurrencyPreference } from '@/hooks/use-primary-currency-preference';
 import { CURRENCY_SYMBOLS } from '@/constants/currencies';
@@ -23,8 +24,6 @@ export default function SettingsScreen() {
   const { busy, error, text, user, needsSignIn, reauthenticate } = useBudgetAuth();
   const { locale, translations } = useLanguage();
   const sync = useBudgetSyncStatus();
-  const canRefresh = ['waiting', 'offline', 'synced', 'pending', 'retrying'].includes(sync.phase)
-    || (sync.phase === 'conflict' && sync.conflicts.length === 0);
   const syncLabel = needsSignIn ? text.signInAgain : translations.synchronization.status[sync.phase];
   const checkedAt = sync.checkedAt === null ? null : new Intl.DateTimeFormat(locale, {
     hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
@@ -179,7 +178,8 @@ export default function SettingsScreen() {
             </View>
           )}
           {user && !needsSignIn && (
-            <AppButton nativeGlass rightIcon="refresh" title={translations.settings.refreshFromServer} onPress={() => { void sync.refreshFromServer(); }} disabled={busy || sync.checkingNetwork || !canRefresh} />
+            <AppButton nativeGlass rightIcon="refreshClockwise" spinIcon loading={sync.manualRefreshing}
+              title={translations.settings.refreshFromServer} onPress={() => { void sync.refreshFromServer(); }} disabled={busy || !canRefreshBudget(sync)} />
           )}
           {needsSignIn && (
             <AppButton title={text.signInAgain} onPress={reauthenticate} disabled={busy} />

@@ -14,7 +14,7 @@ import type { ImportChoice } from '@/services/import-decisions';
 import { isEntryDateAllowed } from '@/utils/entry-period';
 import { markAccountOrderChanged } from './account-order-sync-repository';
 import { getPrimaryCurrency } from './preferences-repository';
-import { enqueueSyncCommand, queueSyncUpdate } from './sync-outbox-repository';
+import { enqueueSyncCommand, enqueueSyncCommands, queueSyncUpdate } from './sync-outbox-repository';
 
 async function readPersonal(db: SQLiteDatabase) {
   const personal: Budget = { accounts: [], categories: [], entries: [], transfers: [] };
@@ -145,6 +145,25 @@ function payload(table: Table, row: Row) {
   return fields;
 }
 
+// Keep consecutive inserts together. An update must see all prior creates.
+async function insertActivity(db: SQLiteDatabase, table: 'entries' | 'transfers', rows: Row[]) {
+  const keys = columns[table];
+  const tuple = '(' + Array(keys.length + 1).fill('?').join(',') + ')';
+  const values: (string | number | null)[] = [];
+  for (const row of rows) {
+    values.push(row.sync_id);
+    for (const key of keys) values.push(row[key]);
+  }
+  await db.runAsync(
+    `INSERT INTO ${table} (sync_id,${keys.join(',')}) VALUES ${rows.map(() => tuple).join(',')}`,
+    ...values,
+  );
+  await enqueueSyncCommands(db, rows.map(row => ({
+    entityType: entities[table], entitySyncId: row.sync_id, operation: 'CREATE' as const,
+    payload: { ...payload(table, row), backupImport: true }, expectedServerVersion: null,
+  })));
+}
+
 async function writeRow(db: SQLiteDatabase, { table, incoming: row, current }: Change) {
   const keys = columns[table];
   const values = keys.map(k => row[k]);
@@ -183,7 +202,8 @@ export async function restoreBudget(db: SQLiteDatabase, preview: Preview, choice
   preferences: boolean, active: () => boolean) {
   const { current, plan, file } = preview;
   if (choices.length !== plan.conflicts.length) throw new Error('Incomplete decisions');
-  const changes = [...plan.additions, ...plan.conflicts.filter((_, i) => choices[i] === 'file')];
+  const updates = plan.conflicts.filter((_, i) => choices[i] === 'file');
+  const changes = [...plan.additions, ...updates];
   const deltas = balanceChanges(changes);
   for (const leg of preview.incoming) {
     const id = leg.account_sync_id;
@@ -213,7 +233,23 @@ export async function restoreBudget(db: SQLiteDatabase, preview: Preview, choice
       else if (deltas.has(row.sync_id)) throw new StaleBackup();
     }
     for (const table of tables) {
-      for (const change of changes) if (change.table === table) await writeRow(tx, change);
+      if (table === 'entries' || table === 'transfers') {
+        const batch: Row[] = [];
+        for (const change of plan.additions) {
+          if (change.table !== table) continue;
+          batch.push(change.incoming);
+          // At most ten parameters per transfer, including its UUID.
+          if (batch.length === 90) {
+            await insertActivity(tx, table, batch);
+            batch.length = 0;
+            if (!active()) throw new StaleBackup();
+          }
+        }
+        if (batch.length) await insertActivity(tx, table, batch);
+      } else {
+        for (const change of plan.additions) if (change.table === table) await writeRow(tx, change);
+      }
+      for (const change of updates) if (change.table === table) await writeRow(tx, change);
     }
     const currencies = new Map(plan.mapped.accounts.map(a => [a.sync_id, a.currency_code]));
     for (const leg of preview.incoming) {
@@ -255,6 +291,7 @@ export async function restoreBudget(db: SQLiteDatabase, preview: Preview, choice
       await markPreferenceOrderChanged(tx, 'order:EXPENSE');
       await markPreferenceOrderChanged(tx, 'order:INCOME');
     }
+    if (changes.length >= 1000) await tx.execAsync('ANALYZE entries');
     if (!active()) throw new StaleBackup();
   });
 }

@@ -27,6 +27,8 @@ const ACTION_ICON_PATHS = {
   lock: 'M5 10h14v11H5zM8 10V7a4 4 0 0 1 8 0v3M12 14v3',
   clock: 'M12 3a9 9 0 1 1 0 18 9 9 0 1 1 0-18zM12 7v5l3 2',
   refresh: 'M20 10a8 8 0 0 0-14-4L4 8m0-5v5h5m-5 6a8 8 0 0 0 14 4l2-2m0 5v-5h-5',
+  toChart: 'M12 20V4m-7 7 7-7 7 7',
+  refreshClockwise: 'M4 10a8 8 0 0 1 14-4L20 8m0-5v5h-5m5 6a8 8 0 0 1-14 4l-2-2m0 5v-5h5',
   dropdown: 'm6 9 6 6 6-6',
   envelope: 'M3 5h18v14H3z m0 0 9 8 9-8',
   chest: 'M3 11h18v8H3zM3 11V9a4 4 0 0 1 4-4h10a4 4 0 0 1 4 4v2M10 10h4v4h-4z',

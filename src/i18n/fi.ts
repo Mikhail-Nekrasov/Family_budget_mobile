@@ -140,6 +140,8 @@ export const fi: Messages = {
       invalid: "Linkki ei kelpaa tai se on jo käytetty",
       copyError: "Linkin kopiointi epäonnistui",
       shareError: "Jakovalikko ei avautunut",
+      loadError: 'Kutsua ei voitu ladata',
+      joinError: 'Liittymispyyntöä ei voitu lähettää',
       reload: "Päivitä",
       limit: "Enintään 10 kutsua",
       item: (group: string) => `Kutsu ryhmään ”${group}”`,
@@ -256,6 +258,7 @@ export const fi: Messages = {
     allCategories: 'Kaikki luokat',
     selectedAccounts: (count: number) => `Tilit · ${count}`,
     selectedCategories: (count: number) => `Luokat · ${count}`,
+    toChart: 'Takaisin kaavioon',
     resetFilters: 'Tyhjennä suodattimet',
     closeFilter: 'Sulje suodatin',
     filterHint: 'Jos mitään ei ole valittu, näytetään kaikki'

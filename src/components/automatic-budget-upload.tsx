@@ -17,7 +17,7 @@ import { BudgetDownloadRevision, BudgetSyncStatus, type BudgetSyncPhase } from '
 import { EntryConflictChangedError, resolveEntrySyncConflict } from '@/repositories/entry-repository';
 import { BudgetConflictChangedError, resolveBudgetEntityConflict } from '@/services/budget-entity-conflict';
 import { clearSyncConflict, isConflictServerVersionCurrent, listSyncConflicts, syncConflictId, type SyncConflict } from '@/services/pending-sync-conflicts';
-import { createBudgetUploadScheduler } from '@/services/budget-upload-scheduler';
+import { createBudgetUploadScheduler, createRefreshIndicator } from '@/services/budget-upload-scheduler';
 import { downloadProfileBudgetChanges } from '@/services/initialize-profile-budget';
 import { getBudgetUploadState, uploadBudgetChanges } from '@/services/upload-budget-changes';
 
@@ -37,6 +37,7 @@ export function AutomaticBudgetUpload({ children }: PropsWithChildren) {
   const refresh = useCallback(() => wakeSync.current?.(), []);
   const manualRefresh = useRef<(() => Promise<void>) | null>(null);
   const refreshFromServer = useCallback(async () => { await manualRefresh.current?.(); }, []);
+  const [manualRefreshing, setManualRefreshing] = useState(false);
   const [checkingNetwork, setCheckingNetwork] = useState(false);
   const [pending, setPending] = useState<{ userId: string; conflicts: SyncConflict[] } | null>(null);
   const resolveSelection = useRef<((conflict: SyncConflict, choice: 'local' | 'server') => Promise<void>) | null>(null);
@@ -55,10 +56,16 @@ export function AutomaticBudgetUpload({ children }: PropsWithChildren) {
     if (!userId || needsSignIn) return;
     const conflictUserId = userId;
     let active = true;
+    const batch = { limit: 100 };
     let foreground = AppState.currentState == null || AppState.currentState === 'active';
     let online = !getOffline();
     let checking = false;
     let manuallyRequested = false;
+    const indicator = createRefreshIndicator(setManualRefreshing);
+    function finishManualRefresh() {
+      manuallyRequested = false;
+      if (!checking) indicator.finish();
+    }
     let resolving = false;
     let rejectedWithoutComparison = false;
     let stoppedPhase: BudgetSyncPhase | undefined;
@@ -89,25 +96,29 @@ export function AutomaticBudgetUpload({ children }: PropsWithChildren) {
       }
       if (!connected() || resolving) return 'complete';
       if (state === 'blocked') {
-        manuallyRequested = false;
+        finishManualRefresh();
         showPhase('legacy');
         return 'blocked';
       }
 
       stage = 'session';
-      if (manuallyRequested) showPhase('downloading');
       return withBudgetSession(userId, async (headers) => {
         if (!connected() || resolving) return 'complete';
         void flushMailLanguage(userId, headers);
         if (state === 'ready') {
           stage = 'upload';
           showPhase('uploading');
+          let conflictsChanged = false;
           const result = await uploadBudgetChanges(database, headers, connected, () => {
             if (active) setDownloadRevision((value) => value + 1);
-          });
-          if (result === 'blocked') showPhase('failed');
+          }, () => { conflictsChanged = true; }, batch);
+          if (result === 'blocked') {
+            finishManualRefresh();
+            showPhase('failed');
+          }
           if (result !== 'complete') {
-            await reloadConflicts();
+            // Avoid scanning the entire remaining queue after each successful batch.
+            if (conflictsChanged || result === 'blocked') await reloadConflicts();
             return result;
           }
         }
@@ -135,7 +146,7 @@ export function AutomaticBudgetUpload({ children }: PropsWithChildren) {
           stage = 'reconcile';
           const hasConflicts = (await reloadConflicts()).length > 0;
           const afterDownload = await getBudgetUploadState(database);
-          manuallyRequested = false;
+          finishManualRefresh();
           showPhase(hasConflicts ? 'conflict' : afterDownload === 'idle' ? 'synced' : 'pending');
           return !hasConflicts && afterDownload === 'ready' ? 'more' : 'complete';
         }
@@ -143,7 +154,7 @@ export function AutomaticBudgetUpload({ children }: PropsWithChildren) {
       });
     }, (error) => {
       const wasManual = manuallyRequested;
-      manuallyRequested = false;
+      finishManualRefresh();
       if (wasManual && online && active && (error instanceof TypeError
         || (error instanceof Error && error.message === 'Request timed out')
         || (error instanceof ApiError && error.status >= 500))) {
@@ -153,7 +164,10 @@ export function AutomaticBudgetUpload({ children }: PropsWithChildren) {
         showPhase('offline');
         return true;
       }
-      if (error instanceof BudgetSessionBusyError) return true;
+      if (error instanceof BudgetSessionBusyError) {
+        if (wasManual) showPhase('retrying');
+        return true;
+      }
       void reloadConflicts().catch(() => undefined);
       if (error instanceof ApiError && error.status === 409) {
         rejectedWithoutComparison = true;
@@ -212,7 +226,7 @@ export function AutomaticBudgetUpload({ children }: PropsWithChildren) {
       const wasOnline = online;
       online = !getOffline();
       if (!online) {
-        manuallyRequested = false;
+        finishManualRefresh();
         showPhase('offline');
       } else if (stoppedPhase) {
         showPhase(stoppedPhase);
@@ -231,7 +245,7 @@ export function AutomaticBudgetUpload({ children }: PropsWithChildren) {
     });
 
     manualRefresh.current = async () => {
-      if (!active || checking || manuallyRequested) return;
+      if (!active || checking || manuallyRequested || !indicator.begin()) return;
       checking = true;
       setCheckingNetwork(true);
       try {
@@ -243,12 +257,17 @@ export function AutomaticBudgetUpload({ children }: PropsWithChildren) {
           return;
         }
         manuallyRequested = true;
+        // Keep the button disabled across the network check and session queue.
+        showPhase('downloading');
         wakeSync.current?.();
       } catch {
         if (active) showAlert(syncMessages.current.serverUnavailable);
       } finally {
         checking = false;
-        if (active) setCheckingNetwork(false);
+        if (active) {
+          setCheckingNetwork(false);
+          if (!manuallyRequested) indicator.finish();
+        }
       }
     };
 
@@ -258,11 +277,12 @@ export function AutomaticBudgetUpload({ children }: PropsWithChildren) {
         rejectedWithoutComparison = false;
         scheduler.resume();
       }
-      scheduler.retryNow();
+      scheduler.retryNow(manuallyRequested && (stage === 'session' || stage === 'outbox'));
     };
 
     return () => {
       active = false;
+      indicator.dispose();
       scheduler.dispose();
       wakeSync.current = null;
       manualRefresh.current = null;
@@ -293,6 +313,7 @@ export function AutomaticBudgetUpload({ children }: PropsWithChildren) {
       refresh,
       refreshFromServer,
       checkingNetwork,
+      manualRefreshing,
       conflicts,
       resolveConflict,
     }}>

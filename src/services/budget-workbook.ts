@@ -19,16 +19,19 @@ export function categoryLabel(row: Row, language: Language): string {
   return JSON.parse(String(row.name_overrides_json))[language] ?? names[String(row.default_key)] ?? String(row.name);
 }
 
-export function workbook(file: ExportData, language: Language) {
+export async function workbook(file: ExportData, language: Language) {
   const t = languages[language].messages;
   const d = t.dataManagement;
   const e = t.synchronization.entry;
   const tr = t.transfers;
-  const files: Record<string, string> = {};
+  const files: Record<string, string | Uint8Array> = {};
   const names: string[] = [];
   const widths = [30, 30, 27, 24, 23, 24, 26, 22, 42, 26];
-  type Table = { header: string[]; rows: Cell[][] };
-  function add(name: string, sections: Table[], group = false) {
+  type Table = { header: string[]; rows: Iterable<Cell[]> };
+  function* project<T>(source: readonly T[], cells: (value: T) => Cell[]) {
+    for (const value of source) yield cells(value);
+  }
+  async function add(name: string, sections: Table[], group = false) {
     const base = name.replaceAll('[', ' ').replaceAll(']', ' ').replace(/[\\/?*:']/g, ' ').trim() || t.groups.title;
     function candidate(n: number) {
       const prefix = group ? d.groupLabel + ' "' : '';
@@ -51,11 +54,33 @@ export function workbook(file: ExportData, language: Language) {
         return `<c s="${style}" t="inlineStr"><is><t xml:space="preserve">${xml(String(value))}</t></is></c>`;
       }).join('') + '</row>';
     }
-    const body = sections.map(({ header, rows }) => line(header, 2) +
-      (rows.length ? rows.map(row => line(row, 1)).join('') : line(Array<Cell>(header.length).fill(null), 1))
-    ).join('<row/>');
-    files[`xl/worksheets/sheet${names.length}.xml`] =
-      `<worksheet xmlns="${sheet}"><sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" state="frozen"/></sheetView></sheetViews><cols>${cols}</cols><sheetData>${body}</sheetData></worksheet>`;
+    // Encode small batches so the full XML and all row strings never coexist.
+    const encoder = new TextEncoder();
+    const parts: Uint8Array[] = [];
+    let batch = `<worksheet xmlns="${sheet}"><sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" state="frozen"/></sheetView></sheetViews><cols>${cols}</cols><sheetData>`;
+    let count = 0;
+    for (const [index, { header, rows }] of sections.entries()) {
+      if (index) batch += '<row/>';
+      batch += line(header, 2);
+      const before = count;
+      for (const row of rows) {
+        batch += line(row, 1);
+        if (++count % 256 === 0 || batch.length >= 262144) {
+          parts.push(encoder.encode(batch));
+          batch = '';
+        }
+        if (count % 2048 === 0) await new Promise<void>(resolve => setTimeout(resolve, 0));
+      }
+      if (before === count) batch += line(Array<Cell>(header.length).fill(null), 1);
+    }
+    parts.push(encoder.encode(batch + '</sheetData></worksheet>'));
+    const bytes = new Uint8Array(parts.reduce((size, part) => size + part.length, 0));
+    let offset = 0;
+    for (const part of parts) {
+      bytes.set(part, offset);
+      offset += part.length;
+    }
+    files[`xl/worksheets/sheet${names.length}.xml`] = bytes;
   }
 
   const digits = new Map<string, number>();
@@ -75,28 +100,28 @@ export function workbook(file: ExportData, language: Language) {
   const header = [e.dateTime, e.title, d.type, e.amountMinor, t.common.currency, e.accountSyncId, e.categorySyncId, e.description];
   const transfers = [e.dateTime, tr.transferFrom, tr.transferTo, tr.transferDebit, t.common.currency,
     tr.transferCredit, t.common.currency, tr.transferRate, e.description];
-  add(t.navigation.accounts, [{
+  await add(t.navigation.accounts, [{
     header: [e.accountSyncId, t.common.currency, t.accounts.openingBalance, t.sharing.balanceHeading, d.hidden,
       t.synchronization.entity.archived_at, e.description],
     rows: file.accounts.map(a => [a.name, a.currency_code, major(a.opening_balance_minor, a.currency_code),
       major(file.balances[a.sync_id], a.currency_code), a.is_hidden ? d.yes : d.no,
       a.archived_at ? t.synchronization.entity.archived : t.synchronization.entity.active, a.description]),
   }]);
-  add(t.navigation.categories, [{ header: [e.categorySyncId, d.type],
+  await add(t.navigation.categories, [{ header: [e.categorySyncId, d.type],
     rows: file.categories.map(c => [categories.get(c.sync_id), types(c.type)]) }]);
-  add(d.personal, [{ header, rows: file.entries.map(r => {
+  await add(d.personal, [{ header, rows: project(file.entries, r => {
     const a = accounts.get(String(r.account_sync_id));
     return [r.date_time, r.title, types(r.type), major(r.amount_minor, a?.currency_code), a?.currency_code,
       a?.name, categories.get(String(r.category_sync_id)), r.description];
   }) }]);
-  add(tr.transferHistory, [{ header: transfers, rows: file.transfers.map(r => {
+  await add(tr.transferHistory, [{ header: transfers, rows: project(file.transfers, r => {
     const sent = major(r.amount_minor, r.source_currency_code);
     const received = major(r.target_amount_minor, r.target_currency_code);
     return [r.date_time, accounts.get(String(r.from_account_sync_id))?.name, accounts.get(String(r.to_account_sync_id))?.name,
       sent, r.source_currency_code, received, r.target_currency_code, rate(sent, received), r.description];
   }) }]);
-  add(d.external, [{ header: [e.dateTime, e.accountSyncId, e.amountMinor, t.common.currency, e.description],
-    rows: file.external.map(r => {
+  await add(d.external, [{ header: [e.dateTime, e.accountSyncId, e.amountMinor, t.common.currency, e.description],
+    rows: project(file.external, r => {
       const a = accounts.get(r.account_sync_id);
       return [r.date_time, a?.name, major(r.delta_minor, a?.currency_code), a?.currency_code, r.description];
     }) }]);
@@ -116,7 +141,7 @@ export function workbook(file: ExportData, language: Language) {
       for (const leg of r.legs) cross.push([r.dateTime, leg.name, leg.direction, leg.amount, leg.currencyCode,
         fx, r.description, r.author || '—']);
     }
-    add(g.name, [
+    await add(g.name, [
       { header: [e.accountSyncId, t.common.currency, t.sharing.balanceHeading],
         rows: [...g.accounts, ...g.shared].map(a => [a.name, a.currencyCode, a.balance]) },
       { header: [...header, d.author], rows: entries },

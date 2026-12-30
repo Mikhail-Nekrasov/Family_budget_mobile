@@ -1,3 +1,4 @@
+import { analyticsSchema } from './analytics-schema';
 import { budgetPreferencesSchema } from './budget-preferences-schema';
 import { DEFAULT_CATEGORIES } from '@/constants/default-categories';
 import {
@@ -13,7 +14,7 @@ import type { SQLiteDatabase } from 'expo-sqlite';
 
 import { queueExistingLocalData } from './queue-existing-local-data';
 
-const DATABASE_VERSION = 34;
+const DATABASE_VERSION = 35;
 
 // The original account palette is needed for both color migrations.
 const LEGACY_ACCOUNT_ICON_COLOR_ROWS = [
@@ -664,6 +665,8 @@ export async function initializeDatabase(
         CREATE INDEX IF NOT EXISTS idx_outbox_dependency ON sync_outbox(entity_type, entity_sync_id);
       `);
     }
+
+    if (currentVersion < 35) await database.execAsync(analyticsSchema);
 
     await database.execAsync(
       `PRAGMA user_version = ${DATABASE_VERSION}`,

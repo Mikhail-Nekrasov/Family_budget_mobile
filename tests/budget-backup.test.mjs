@@ -252,6 +252,42 @@ test('ten years, 100 accounts, 500 categories and 20 groups of 20 members', { sk
     t.diagnostic(JSON.stringify({ stage, bytes, ms: Math.round(performance.now() - start), peakKiB: process.resourceUsage().maxRSS }));
     start = performance.now();
   }
+  const { overviewEntries, prepareRecentTotals } = await import('../src/repositories/analytics-totals.ts');
+  const { getEntries } = await import('../src/repositories/entry-repository.ts');
+  const bounds = { to: new Date(2022, 0, 1) };
+  const measure = async (label, read) => {
+    const rows = await read();
+    t.diagnostic(JSON.stringify({ stage: label, rows: rows.length, ms: Math.round(performance.now() - start) }));
+    start = performance.now();
+    assert.equal(rows.reduce((sum, row) => sum + row.amountMinor, 0), 10000000);
+    return rows.length;
+  };
+  await measure('raw rows', () => getEntries(src, { type: 'EXPENSE', ...bounds }));
+  const { nextHomePage, createOverviewReader } = await import('../src/repositories/home-feed.ts');
+  const dbPage = { key: 'personal', query: { type: 'EXPENSE', ...bounds }, rows: [], more: true, revision: 0 };
+  const page = await nextHomePage(src, dbPage);
+  assert.equal(page.rows.length, 100);
+  const next = await nextHomePage(src, page);
+  assert.equal(new Set(next.rows.map(row => row.syncId)).size, 200);
+  const month = { from: new Date(2021, 11, 1), to: bounds.to };
+  const expected = await getEntries(src, { type: 'EXPENSE', ...month });
+  const monthly = await overviewEntries(src, ['EXPENSE'], month, 'EUR');
+  assert.equal(monthly.reduce((n, row) => n + row.amountMinor, 0), expected.length * 100);
+  const remaining = async () => (await src.getFirstAsync('SELECT count(*) n FROM analytics_dirty')).n;
+  const before = await remaining();
+  assert.ok(before > 100);
+  await prepareRecentTotals(src, 'EUR', () => false);
+  assert.equal(await remaining(), before);
+  await prepareRecentTotals(src, 'EUR', () => true);
+  assert.ok(await remaining() < before);
+  record('first month and background preparation');
+  for (const stage of ['build', 'reuse']) {
+    assert.ok(await measure(stage, () => overviewEntries(src, ['EXPENSE'], bounds, 'EUR')) < 100000);
+  }
+  const read = createOverviewReader();
+  const cached = await read(src, ['EXPENSE'], bounds, 'EUR', 0);
+  assert.equal(await read(src, ['EXPENSE'], bounds, 'EUR', 0), cached);
+  assert.notEqual(await read(src, ['EXPENSE'], bounds, 'EUR', 1), cached);
   const file = await exportBudget(src, '1', 'ru', null);
   const raw = JSON.stringify(file);
   record('json', Buffer.byteLength(raw));
@@ -432,7 +468,81 @@ test('audit: a later cross-profile backup with new group movements can be previe
   assert.equal(history, 1);
 });
 
-test('33 to 34 adds queue indexes without mutating an existing profile', async t => {
+test('monthly and daily totals match raw amounts, rates, date boundaries and rollback', async t => {
+  const { overviewEntries, prepareRecentTotals } = await import('../src/repositories/analytics-totals.ts');
+  const { getEntries } = await import('../src/repositories/entry-repository.ts');
+  const { calculateEntryTotals } = await import('../src/services/entry-summary-service.ts');
+  const db = await database(t);
+  await db.execAsync(`
+    INSERT INTO accounts(sync_id,name,currency_code,icon_key,opening_balance_minor,balance_minor)
+      VALUES('a','Personal','EUR','wallet',0,0),('b','Travel','USD','wallet',0,0);
+    INSERT INTO categories(sync_id,name,type,icon_key) VALUES('c','Meals','EXPENSE','category');
+    INSERT INTO entries(sync_id,title,type,amount_minor,date_time,account_sync_id,category_sync_id) VALUES
+      ('1','A','EXPENSE',101,'2024-01-30T12:00:00','a','c'),
+      ('2','B','EXPENSE',102,'2024-02-01T10:00:00','a','c'),
+      ('3','C','EXPENSE',103,'2024-02-29T10:00:00','a','c'),
+      ('4','D','EXPENSE',1,'2024-02-01T10:00:00','b','c'),
+      ('5','E','EXPENSE',1,'2024-02-01T10:01:00','b','c'),
+      ('6','F','EXPENSE',21,'2024-02-29T10:00:00','b','c'),
+      ('7','G','EXPENSE',30,'2024-03-15T10:00:00','a','c');
+  `);
+  const accounts = [{ syncId:'a', currencyCode:'EUR' }, { syncId:'b', currencyCode:'USD' }];
+  const rates = [{ requestedDate:'2024-02-01', currencyCode:'USD', rate:2 },
+    { requestedDate:'2024-02-29', currencyCode:'USD', rate:1.75 }];
+  const bounds = { from:new Date(2024,0,20), to:new Date(2024,2,15) };
+  async function check(currency = 'EUR') {
+    const raw = await getEntries(db, { type:'EXPENSE', ...bounds });
+    const cached = await overviewEntries(db, ['EXPENSE'], bounds, currency);
+    for (const history of [rates, []]) {
+      const totals = rows => calculateEntryTotals(rows, accounts, currency, history, null);
+      assert.deepEqual(totals(cached), totals(raw));
+    }
+    return cached.length;
+  }
+  assert.equal(await check(), 4);
+  assert.deepEqual((await db.getAllAsync('SELECT month FROM analytics_dirty ORDER BY month')).map(r => r.month),
+    ['2024-01', '2024-03']);
+  await prepareRecentTotals(db, 'EUR', () => true);
+  assert.equal((await db.getFirstAsync('SELECT count(*) n FROM analytics_dirty')).n, 0);
+  assert.equal(await check('USD'), 4);
+  await check();
+  await prepareRecentTotals(db, 'EUR', () => true);
+  await db.execAsync("BEGIN; DELETE FROM entries; ROLLBACK;");
+  assert.equal((await db.getFirstAsync('SELECT count(*) n FROM analytics_dirty')).n, 0);
+  await db.execAsync("UPDATE entries SET date_time='2024-03-01T12:00:00',amount_minor=310 WHERE sync_id='2'");
+  assert.equal((await db.getFirstAsync('SELECT count(*) n FROM analytics_dirty')).n, 2);
+  await check();
+  await db.execAsync("DELETE FROM entries WHERE sync_id='3'");
+  await check();
+  await db.execAsync('DELETE FROM analytics_totals');
+  await check();
+  await db.execAsync('DELETE FROM analytics_meta; DELETE FROM analytics_totals');
+  await check();
+  assert.ok((await db.getFirstAsync('SELECT count(*) n FROM analytics_totals')).n > 0);
+});
+
+test('category pages keep UUID order across timestamp ties, exclude other accounts and share concurrent reads', async t => {
+  const { summaryEntries } = await import('../src/repositories/summary-read.ts');
+  const db = await database(t);
+  await db.execAsync(`
+    INSERT INTO accounts(sync_id,name,currency_code,icon_key,opening_balance_minor,balance_minor)
+      VALUES('a','Personal','EUR','wallet',0,0),('b','Other','EUR','wallet',0,0);
+    INSERT INTO categories(sync_id,name,type,icon_key) VALUES('c','Meals','EXPENSE','category');
+    WITH RECURSIVE seq(n) AS (VALUES(1) UNION ALL SELECT n+1 FROM seq WHERE n<203)
+    INSERT INTO entries(sync_id,title,type,amount_minor,date_time,account_sync_id,category_sync_id)
+    SELECT printf('%03d',n),'Meal','EXPENSE',101,'2024-01-30T12:00:00',CASE WHEN n=2 THEN 'b' ELSE 'a' END,'c' FROM seq;
+  `);
+  const query = { type:'EXPENSE', accountSyncIds:['a'], categorySyncIds:['c'] };
+  const page = after => summaryEntries(db, { ...query, page: { size:100, after } }, 1);
+  const first = page();
+  assert.equal(first, page());
+  const a = await first, b = await page(a.at(-1)), c = await page(b.at(-1));
+  assert.deepEqual([a.length,b.length,c.length], [100,100,2]);
+  assert.deepEqual([...a,...b,...c], await summaryEntries(db, query, 1));
+  assert.ok(!a.some(entry => entry.accountSyncId === 'b'));
+});
+
+test('33 to 35 adds queue indexes without mutating an existing profile', async t => {
   const db = await database(t);
   await restoreBudget(db, await previewBudget(db, '1', JSON.stringify(await fixture(t))), [], false, () => true);
   const query = 'SELECT * FROM sync_outbox ORDER BY rowid';
@@ -514,7 +624,7 @@ test('migration interruption rolls back DDL and user version, retry preserves ou
   assert.equal((await db.getFirstAsync("SELECT count(*) n FROM sqlite_master WHERE name LIKE 'idx_outbox_%'")).n, 0);
   db.execAsync = exec;
   await initializeDatabase(db);
-  assert.equal((await db.getFirstAsync('PRAGMA user_version')).user_version, 34);
+  assert.equal((await db.getFirstAsync('PRAGMA user_version')).user_version, 35);
   assert.deepEqual(await db.getAllAsync('SELECT * FROM sync_outbox ORDER BY rowid'), before);
 });
 
@@ -587,4 +697,71 @@ test('bulk import through the outbox and a paged full sync to another database',
   ]) assert.deepEqual(await second.getAllAsync(sql), await first.getAllAsync(sql));
   assert.deepEqual(await second.getAllAsync('PRAGMA foreign_key_check'), []);
   assert.equal((await previewBudget(first, '1', raw)).plan.skipped, 2002);
+});
+
+test('large sheets keep Unicode, escaped text, row order and empty sections across batches', async t => {
+  const { workbook } = await import('../src/services/budget-workbook.ts');
+  const { default: JSZip } = await import('jszip');
+  const data = await fixture(t);
+  const original = data.entries[0];
+  data.entries = Array.from({ length: 2050 }, (_, i) => ({
+    ...original, title: 'Ряд 🐼 <&> ' + i, description: i === 255 ? '中文'.repeat(4000) : null,
+  }));
+  data.transfers = [];
+  const zip = await JSZip.loadAsync(await workbook(data, 'ru'));
+  const sheet = await zip.file('xl/worksheets/sheet3.xml').async('string');
+  assert.deepEqual([...sheet.matchAll(/Ряд 🐼 &lt;&amp;&gt; (\d+)/g)].map(m => Number(m[1])),
+    data.entries.map((_, i) => i));
+  assert.ok(sheet.includes('中文'.repeat(4000)));
+  const empty = await zip.file('xl/worksheets/sheet4.xml').async('string');
+  assert.equal(empty.split('<row>').length, 3);
+});
+
+test('batch boundaries preserve UUIDs, order, balances and atomic rollback of data plus commands', async t => {
+  const db = await database(t);
+  const file = await fixture(t);
+  const rows = (source, count) => Array.from({ length: count }, () => ({ ...source, sync_id: crypto.randomUUID() }));
+  file.entries = rows(file.entries[0], 181);
+  file.transfers = rows(file.transfers[0], 91);
+  const a = file.accounts.find(row => row.name === 'A').sync_id;
+  const b = file.accounts.find(row => row.name === 'B').sync_id;
+  file.balances = { [a]: 5000 - 181 * 500 - 91 * 1000, [b]: 91 * 1200 };
+  const raw = JSON.stringify(file);
+  const plan = await previewBudget(db, '1', raw);
+  const restore = (active = () => true) => restoreBudget(db, plan, [], false, active);
+  const empty = async () => {
+    for (const table of ['accounts', 'entries', 'transfers', 'sync_outbox']) {
+      assert.equal((await db.getFirstAsync('SELECT count(*) n FROM ' + table)).n, 0);
+    }
+  };
+  let checks = 0;
+  await assert.rejects(restore(() => ++checks === 1), StaleBackup);
+  await empty();
+  await db.execAsync(`CREATE TEMP TRIGGER fail_queue BEFORE INSERT ON sync_outbox
+    WHEN NEW.entity_type='TRANSFER' AND (SELECT count(*) FROM sync_outbox WHERE entity_type='TRANSFER')=5
+    BEGIN SELECT RAISE(ABORT, 'queue interrupted'); END;`);
+  await assert.rejects(restore(), /queue interrupted/);
+  await empty();
+  await db.execAsync('DROP TRIGGER fail_queue');
+  const run = db.runAsync;
+  let statements = 0;
+  db.runAsync = async (sql, ...args) => {
+    statements++;
+    assert.ok(args.flat().length <= 999);
+    return run(sql, ...args);
+  };
+  await restore();
+  assert.ok(statements < 50, 'new activity should be written in batches');
+  const commands = await db.getAllAsync('SELECT * FROM sync_outbox ORDER BY rowid');
+  const expected = [...file.accounts, ...file.categories, ...file.entries, ...file.transfers];
+  assert.deepEqual(commands.map(c => c.entity_sync_id), expected.map(r => r.sync_id));
+  assert.equal(new Set(commands.map(c => c.command_id)).size, expected.length);
+  for (const command of commands) {
+    const payload = JSON.parse(command.payload_json);
+    assert.equal(payload.syncId, command.entity_sync_id);
+    assert.equal(payload.backupImport, true);
+    assert.equal(command.operation, 'CREATE');
+  }
+  assert.deepEqual((await exportBudget(db, '1', 'ru', null)).balances, file.balances);
+  assert.equal((await previewBudget(db, '1', raw)).plan.skipped, expected.length);
 });

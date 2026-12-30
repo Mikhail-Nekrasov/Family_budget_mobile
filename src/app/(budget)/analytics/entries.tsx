@@ -58,7 +58,7 @@ export default function AnalyticsEntriesRoute() {
 
 function CategoryEntries({ categoryId, period, type, accountIds, selection }: { categoryId: string; period: EntryPeriod; type: EntryType; accountIds: string[]; selection?: SummarySelection }) {
   const { translations, language, locale } = useLanguage();
-  const { data, loading, failed } = useAnalyticsEntries(type, period, categoryId, accountIds, selection);
+  const { data, loading, failed, loadMore } = useAnalyticsEntries(type, period, categoryId, accountIds, selection);
   const [editingEntry, setEditingEntry] = useState<Entry | null>(null);
   const [sharedEntry, setSharedEntry] = useState<EntryFormProps['shared']>();
   const entrySaving = useRef(false);
@@ -67,8 +67,8 @@ function CategoryEntries({ categoryId, period, type, accountIds, selection }: { 
   const background = colors.background;
   const text = colors.textPrimary;
   const category = data.categories.find((item) => item.syncId === categoryId);
-  const accounts = new Map(data.accounts.map((account) => [account.syncId, account]));
-  const entries = data.entries.filter((entry) => accounts.has(entry.accountSyncId));
+  const accounts = useMemo(() => new Map(data.accounts.map(account => [account.syncId, account])), [data.accounts]);
+  const entries = useMemo(() => data.entries.filter(entry => accounts.has(entry.accountSyncId)), [accounts, data.entries]);
   const income = type === 'INCOME';
   const name = category ? getCategoryName(category, language) : translations.categories.entryCategory;
   const title = translations.analytics.analyticsEntriesTitle(name, formatEntryPeriod(period, locale, translations.periods.periodAllTime));
@@ -79,6 +79,8 @@ function CategoryEntries({ categoryId, period, type, accountIds, selection }: { 
       <SafeAreaView edges={['left', 'right']} style={styles.screen}>
         <FlatList
           data={entries}
+          onEndReached={() => { void loadMore(); }}
+          onEndReachedThreshold={0.5}
           keyExtractor={(entry) => entry.syncId}
           showsVerticalScrollIndicator={false}
           automaticallyAdjustsScrollIndicatorInsets={false}

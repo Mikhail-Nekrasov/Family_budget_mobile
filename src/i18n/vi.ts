@@ -140,6 +140,8 @@ export const vi: Messages = {
       invalid: "Liên kết không hợp lệ hoặc đã sử dụng",
       copyError: "Không thể sao chép liên kết",
       shareError: "Không thể mở menu chia sẻ",
+      loadError: 'Không thể tải lời mời',
+      joinError: 'Không thể gửi yêu cầu tham gia',
       reload: "Làm mới",
       limit: "Đã đạt giới hạn 10 lời mời",
       item: (group: string) => `Lời mời vào nhóm “${group}”`,
@@ -256,6 +258,7 @@ export const vi: Messages = {
     allCategories: "Tất cả danh mục",
     selectedAccounts: (count: number) => `Tài khoản · ${count}`,
     selectedCategories: (count: number) => `Danh mục · ${count}`,
+    toChart: 'Quay lại biểu đồ',
     resetFilters: "Đặt lại bộ lọc",
     closeFilter: "Đóng bộ lọc",
     filterHint: "Bỏ chọn tất cả để hiển thị mọi mục"

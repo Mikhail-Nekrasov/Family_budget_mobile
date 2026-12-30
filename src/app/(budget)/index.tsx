@@ -13,6 +13,7 @@ import { EntryCard } from '@/components/entry-card';
 import { GroupSummaryButton } from '@/components/groups/group-summary-button';
 import { useGroupSummary } from '@/hooks/use-group-summary';
 import { EMPTY_SUMMARY, mergeSummary, summaryBounds } from '@/services/group-summary-data';
+import { ChartReturnButton, useChartReturn } from '@/components/chart-return';
 import { HomeFilters, accountFilterOption } from '@/components/home-filters';
 import { MenuButton } from '@/components/menu-button';
 import { PeriodSelector } from '@/components/periods/period-selector';
@@ -32,10 +33,9 @@ import type { Category } from '@/models/category';
 import type { Entry } from '@/models/entry';
 import type { EntryPeriod } from '@/models/entry-period';
 import type { EntryType } from '@/models/entry-type';
-import { getAccounts, getArchivedAccounts } from '@/repositories/account-repository';
-import { getCategories } from '@/repositories/category-repository';
-import { getEntries } from '@/repositories/entry-repository';
-import { getPrimaryCurrency } from '@/repositories/preferences-repository';
+import { createMetadataReader, createOverviewReader, HOME_PAGE, nextHomePage, type HomePage } from '@/repositories/home-feed';
+import { prepareRecentTotals } from '@/repositories/analytics-totals';
+import { summaryEntries } from '@/repositories/summary-read';
 import { getCategoryName } from '@/utils/category-name';
 import {
   currentMonthPeriod,
@@ -84,7 +84,16 @@ export default function HomeScreen() {
   const [localEntries, setEntries] = useState<Entry[]>([]);
   const [primaryCurrency, setPrimaryCurrency] = useState('EUR');
 
-  const queryKey = JSON.stringify([type, period]);
+  const offline = useOffline();
+  const { snapshots, includesPersonal, loading: groupLoading, failed: groupFailed, hasSelectedGroups, hasAvailableGroups, hideSourcesButton } = useGroupSummary(undefined, true);
+  const paged = includesPersonal && snapshots.length === 0;
+  const queryKey = JSON.stringify([type, period, paged, accountIds, categoryIds]);
+  const [readMetadata] = useState(createMetadataReader);
+  const [readOverview] = useState(createOverviewReader);
+  const [page, setPage] = useState<HomePage>();
+  const loadingPage = useRef<HomePage | undefined>(undefined);
+  const depth = useRef({ key: '', count: HOME_PAGE });
+  const [groupDepth, setGroupDepth] = useState({ key: '', count: HOME_PAGE });
   const [loaded, setLoaded] = useState<{ key: string; status: 'ready' | 'error' }>();
   const status = loaded?.key === queryKey ? loaded.status : 'loading';
   const { user } = useBudgetAuth();
@@ -120,40 +129,46 @@ export default function HomeScreen() {
 
     async function loadHome() {
       try {
-        const [
-          activeAccounts,
-          archivedAccounts,
-          loadedCategories,
-          loadedEntries,
-          loadedCurrency,
-        ] = await Promise.all([
-          getAccounts(database),
-          getArchivedAccounts(database),
-          getCategories(database, type),
-          getEntries(database, {
-            type,
-            ...periodBounds(period),
-          }),
-          getPrimaryCurrency(database),
-        ]);
-
-        if (!active) {
-          return;
+        async function readHome() {
+          const meta = await readMetadata(database, type, downloadRevision);
+          const bounds = periodBounds(period);
+          if (!paged) {
+            const loadedEntries = await summaryEntries(database, { type, ...bounds }, downloadRevision);
+            return { meta, loadedEntries, first: undefined };
+          }
+          const query = {
+            type, ...bounds,
+            accountSyncIds: accountIds.filter(id => meta.accounts.some(item => item.syncId === id)),
+            categorySyncIds: categoryIds.filter(id => meta.categories.some(item => item.syncId === id)),
+          };
+          const firstPage = async () => {
+            let next: HomePage = { key: queryKey, query, revision: downloadRevision, rows: [], more: true };
+            const count = depth.current.key === queryKey ? depth.current.count : HOME_PAGE;
+            do {
+              next = await nextHomePage(database, next);
+            } while (active && next.more && next.rows.length < count);
+            return next;
+          };
+          const [loadedEntries, first] = await Promise.all([
+            readOverview(database, [type], bounds, meta.currency, downloadRevision),
+            firstPage(),
+          ]);
+          return { meta, loadedEntries, first };
         }
-
-        setPrimaryCurrency(loadedCurrency);
-
-        setAccounts([
-          ...activeAccounts,
-          ...archivedAccounts,
-        ]);
-        setCategories(loadedCategories);
+        const { meta, loadedEntries, first } = await readHome();
+        if (!active) return;
+        depth.current = { key: queryKey, count: first?.rows.length ?? HOME_PAGE };
+        setPage(first);
+        setPrimaryCurrency(meta.currency);
+        setAccounts(meta.accounts);
+        setCategories(meta.categories);
         setEntries(loadedEntries);
         setLoaded({ key: queryKey, status: 'ready' });
       } catch {
         if (__DEV__) console.warn('Failed to load home data');
 
         if (active) {
+          setPage(undefined);
           setEntries([]);
           setLoaded({ key: queryKey, status: 'error' });
         }
@@ -165,14 +180,23 @@ export default function HomeScreen() {
     return () => {
       active = false;
     };
-  }, [database, downloadRevision, period, queryKey, type]);
+  }, [database, downloadRevision, period, queryKey, type, accountIds, categoryIds, paged, readOverview, readMetadata]);
 
-  const offline = useOffline();
-  const { snapshots, includesPersonal, loading: groupLoading, failed: groupFailed, hasSelectedGroups, hasAvailableGroups, hideSourcesButton } = useGroupSummary(undefined, true);
+  const prepared = useRef(false);
+  useEffect(() => {
+    if (status !== 'ready' || prepared.current) return;
+    let active = true;
+    const timer = setTimeout(() => {
+      prepared.current = true;
+      void prepareRecentTotals(database, primaryCurrency, () => active);
+    }, 0);
+    return () => { active = false; clearTimeout(timer); };
+  }, [database, primaryCurrency, status]);
+
   const summary = useMemo(() => mergeSummary(
-    includesPersonal ? { accounts: localAccounts, categories: localCategories, entries: localEntries } : EMPTY_SUMMARY,
+    includesPersonal ? { accounts: localAccounts, categories: localCategories, entries: status === 'ready' ? localEntries : [] } : EMPTY_SUMMARY,
     snapshots, { types: [type], ...summaryBounds(periodBounds(period)), accountIds, categoryIds }, localCategories,
-  ), [accountIds, categoryIds, includesPersonal, localAccounts, localCategories, localEntries, period, snapshots, type]);
+  ), [accountIds, categoryIds, includesPersonal, localAccounts, localCategories, localEntries, period, snapshots, status, type]);
   const { accounts, categories, entries } = summary;
 
   if (!offline && status === 'ready' && !groupLoading && !groupFailed) {
@@ -180,11 +204,32 @@ export default function HomeScreen() {
     if (summary.categoryIds.length !== categoryIds.length || summary.categoryIds.some((id, index) => id !== categoryIds[index])) setCategoryIds(summary.categoryIds);
   }
 
-  const accountsById = new Map(
-    accounts.map((account) => [account.syncId, account]),
-  );
-
-  const visibleEntries = entries.filter((entry) => accountsById.has(entry.accountSyncId));
+  const accountsById = useMemo(() => new Map(accounts.map(account => [account.syncId, account])), [accounts]);
+  const categoriesById = useMemo(() => new Map(categories.map(category => [category.syncId, category])), [categories]);
+  const groupLimit = groupDepth.key === queryKey ? groupDepth.count : HOME_PAGE;
+  const visibleEntries = useMemo(() => {
+    if (paged) return page?.key === queryKey ? page.rows : [];
+    if (status !== 'ready') return [];
+    return entries.filter(entry => accountsById.has(entry.accountSyncId)).slice(0, groupLimit);
+  }, [accountsById, entries, groupLimit, page, paged, queryKey, status]);
+  async function loadMore() {
+    if (status !== 'ready' || groupLoading) return;
+    if (!paged) {
+      if (visibleEntries.length === groupLimit) setGroupDepth({ key: queryKey, count: groupLimit + HOME_PAGE });
+      return;
+    }
+    if (!page?.more || page.key !== queryKey || page.revision !== downloadRevision || loadingPage.current === page) return;
+    loadingPage.current = page;
+    try {
+      const next = await nextHomePage(database, page);
+      depth.current = { key: page.key, count: next.rows.length };
+      setPage(current => current === page ? next : current);
+    } catch {
+      if (__DEV__) console.warn('Failed to load next home page');
+    } finally {
+      if (loadingPage.current === page) loadingPage.current = undefined;
+    }
+  }
   const markStartupLayout = useStartupScreenLayout('home', status !== 'loading');
 
   const chartCurrencyCode = primaryCurrency;
@@ -204,29 +249,33 @@ export default function HomeScreen() {
     chartKey: JSON.stringify([type, period, accountIds, categoryIds, includesPersonal, snapshots.map(({ group }) => group?.id)]),
   });
 
-  const segments: ChartSegment[] = chartCategories
+  const segments = useMemo<ChartSegment[]>(() => chartCategories
     .map((category) => ({
       id: category.syncId,
       name: getCategoryName(category, language),
       color: category.iconColor,
       amountMinor: categoryTotals.get(category.syncId) ?? 0,
     }))
-    .filter((segment) => segment.amountMinor > 0);
+    .filter((segment) => segment.amountMinor > 0), [chartCategories, categoryTotals, language]);
 
-  function formatEntryAmount(
-    amountMinor: number,
-    currencyCode: string,
-  ): string {
-    const fractionDigits = new Intl.NumberFormat(locale, {
-      style: 'currency',
-      currency: currencyCode,
-    }).resolvedOptions().maximumFractionDigits ?? 2;
+  const formatEntryAmount = useMemo(() => {
+    const formats = new Map<string, { digits: number; formatter: Intl.NumberFormat }>();
+    for (const { currencyCode } of accounts) {
+      if (formats.has(currencyCode)) continue;
+      const digits = new Intl.NumberFormat(locale, {
+        style: 'currency', currency: currencyCode,
+      }).resolvedOptions().maximumFractionDigits ?? 2;
+      formats.set(currencyCode, { digits, formatter: new Intl.NumberFormat(locale, {
+        minimumFractionDigits: digits, maximumFractionDigits: digits,
+      }) });
+    }
+    return (amountMinor: number, currencyCode: string) => {
+      const { formatter, digits } = formats.get(currencyCode)!;
+      return formatter.format(amountMinor / 10 ** digits);
+    };
+  }, [accounts, locale]);
 
-    return new Intl.NumberFormat(locale, {
-      minimumFractionDigits: fractionDigits,
-      maximumFractionDigits: fractionDigits,
-    }).format(amountMinor / 10 ** fractionDigits);
-  }
+  const { list, onScroll, visible: showReturn, goUp } = useChartReturn<Entry>(JSON.stringify([type, period, accountIds, categoryIds]), chartSize + 48);
 
   function changePeriod(direction: -1 | 1) {
     setPeriod((current) => shiftPeriod(current, direction));
@@ -265,11 +314,16 @@ export default function HomeScreen() {
         </View>
 
         <FlatList
+          ref={list}
+          onScroll={onScroll}
+          scrollEventThrottle={32}
           showsVerticalScrollIndicator={false}
           contentInsetAdjustmentBehavior="never"
           data={visibleEntries}
+          onEndReached={() => { void loadMore(); }}
+          onEndReachedThreshold={0.5}
           keyExtractor={(entry) => entry.syncId}
-          contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + 24 }]}
+          contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + 72 }]}
           ListHeaderComponent={<View style={styles.header}>
             <View
               style={styles.period}
@@ -312,7 +366,7 @@ export default function HomeScreen() {
             <View style={[styles.chartPanel, { height: chartSize }]}>
               <View style={styles.groupSummaryAction}><GroupSummaryButton hasSelectedGroups={hasSelectedGroups} disabled={!hasAvailableGroups} hidden={hideSourcesButton} /></View>
               <CategoryChart
-                key={JSON.stringify([type, period, accountIds, categoryIds])}
+                selectionKey={queryKey}
                 size={chartSize}
                 available={status === 'ready' && !groupLoading && !conversionIncomplete}
                 loading={status === 'loading' || groupLoading || converting}
@@ -386,9 +440,7 @@ export default function HomeScreen() {
               return null;
             }
 
-            const category = categories.find(
-              (category) => category.syncId === item.categorySyncId,
-            );
+            const category = categoriesById.get(item.categorySyncId);
 
             return (
               <EntryCard
@@ -416,7 +468,7 @@ export default function HomeScreen() {
                 accessibilityLabel={
                   translations.entries.openEntry(item.title)
                 }
-                onPress={summary.personalIds.has(item.syncId) || item.sharedScope || item.retained ? () => {
+                onPress={paged || summary.personalIds.has(item.syncId) || item.sharedScope || item.retained ? () => {
                   if (status !== 'ready') {
                     return;
                   }
@@ -428,6 +480,7 @@ export default function HomeScreen() {
             );
           }
         } />
+        {showReturn && visibleEntries.length > 0 && <ChartReturnButton onPress={goUp} />}
         {!visibleEntries.length && <StartupEmptyLayout onLayout={markStartupLayout} />}
       </SafeAreaView>
 

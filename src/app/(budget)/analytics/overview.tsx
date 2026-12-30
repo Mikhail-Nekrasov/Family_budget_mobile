@@ -1,3 +1,4 @@
+import { StartupEmptyLayout, useStartupScreenLayout } from '@/components/startup-layout';
 import { MenuButton } from '@/components/menu-button';
 import { useOffline } from '@/hooks/use-offline';
 import { FormScreen } from '@/components/form-screen';
@@ -9,12 +10,14 @@ import { useMemo, useState } from 'react';
 import { FlatList, Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { AppButton } from '@/components/app-button';
 import { AccountIcon } from '@/components/accounts/account-icon';
 import { ANALYTICS_LABEL_FLEX, MetricValues } from '@/components/analytics/metric-values';
 import { PeriodSummary } from '@/components/analytics/period-summary';
 import { CategoryChart } from '@/components/category-chart';
 import { EntryCardSurface } from '@/components/entry-card-surface';
 import { GroupSummaryButton } from '@/components/groups/group-summary-button';
+import { ChartReturnButton, useChartReturn } from '@/components/chart-return';
 import { HomeFilters, accountFilterOption } from '@/components/home-filters';
 import { IconBadge } from '@/components/icons/icon-badge';
 import { PeriodSelector } from '@/components/periods/period-selector';
@@ -73,7 +76,7 @@ function AnalyticsScreen({ initialGroup }: { initialGroup?: number }) {
   const [rangeVisible, setRangeVisible] = useState(false);
   const period = useMemo(() => customPeriod ?? periodAt(kind, anchor), [customPeriod, kind, anchor]);
   const offline = useOffline();
-  const { data, accounts, loading, failed, groupFailed, chartSources, hasSelectedGroups, hasAvailableGroups, hideSourcesButton } = useAnalyticsEntries(type, period, undefined, accountIds, selection);
+  const { data, accounts, loading, failed, groupFailed, chartSources, hasSelectedGroups, hasAvailableGroups, hideSourcesButton } = useAnalyticsEntries(type, period, undefined, accountIds, selection, true);
   if (!offline && !loading && !failed && !groupFailed && data.accountIds.length !== accountIds.length) {
     setAccountIds(data.accountIds);
   }
@@ -90,15 +93,18 @@ function AnalyticsScreen({ initialGroup }: { initialGroup?: number }) {
   const palette = { text: colors.textPrimary, muted: colors.textSummary, line: colors.border, card: colors.surface, accent: colors.accent, tint: colors.summaryTint };
   const chartKey = JSON.stringify([type, period, data.currency, accountIds]);
   const available = !loading && !failed && !conversionIncomplete;
-  const categoryIds = new Set(data.entries.map((entry) => entry.categorySyncId));
-  const rows = data.categories.filter((category) => categoryIds.has(category.syncId)).map((category) => ({
-    category,
-    id: category.syncId,
-    name: getCategoryName(category, language),
-    color: category.iconColor,
+  const segments = useMemo(() => chartCategories.map(category => ({
+    id: category.syncId, name: getCategoryName(category, language), color: category.iconColor,
     amountMinor: categoryTotals.get(category.syncId) ?? 0,
-  })).sort((first, second) => second.amountMinor - first.amountMinor || first.name.localeCompare(second.name, locale));
-  const shareFormatter = new Intl.NumberFormat(locale, { style: 'percent', maximumFractionDigits: 1 });
+  })).filter(segment => segment.amountMinor > 0), [chartCategories, categoryTotals, language]);
+  const rows = useMemo(() => {
+    const ids = new Set(data.entries.map(entry => entry.categorySyncId));
+    return data.categories.filter(category => ids.has(category.syncId)).map(category => ({
+      category, id: category.syncId, name: getCategoryName(category, language),
+      color: category.iconColor, amountMinor: categoryTotals.get(category.syncId) ?? 0,
+    })).sort((a, b) => b.amountMinor - a.amountMinor || a.name.localeCompare(b.name, locale));
+  }, [data.entries, data.categories, categoryTotals, language, locale]);
+  const shareFormatter = useMemo(() => new Intl.NumberFormat(locale, { style: 'percent', maximumFractionDigits: 1 }), [locale]);
   const dateLabel = formatEntryPeriod(period, locale, translations.periods.periodAllTime);
   const modes = [
     { value: 'day', label: translations.periods.periodDay },
@@ -125,8 +131,55 @@ function AnalyticsScreen({ initialGroup }: { initialGroup?: number }) {
     );
   }
 
+  const { list, onScroll, visible: showReturn, goUp } = useChartReturn<(typeof rows)[number]>(JSON.stringify([type, period, accountIds, selection]), chartSize + 48);
+
+  const [viewport, setViewport] = useState(0);
+  const [panelTop, setPanelTop] = useState(0);
+  const summary = type === 'SUMMARY';
+  const [contentHeight, setContentHeight] = useState(0);
+  const [errorHeight, setErrorHeight] = useState(0);
+  const bottom = insets.bottom + (summary ? 8 : 72);
+  const renderFilters = (compact: boolean) => (
+    <HomeFilters
+      compactReset={compact}
+      accountIds={data.accountIds}
+      onAccountsChange={setAccountIds}
+      accountOptions={accounts.filter((account) => account.filterAvailable !== false).map(accountFilterOption)}
+      palette={palette}
+      renderAccountTrigger={(open) => (
+        <View
+          pointerEvents="box-none"
+          style={[styles.accountActions, { top: chartSize * 0.89 - 24 }]}
+        >
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={data.accountIds.length ? translations.filters.selectedAccounts(data.accountIds.length) : translations.filters.allAccounts}
+            onPress={open}
+            style={({ pressed }) => [
+              styles.accountFilter,
+              {
+                backgroundColor: data.accountIds.length ? palette.tint : palette.card,
+                borderColor: data.accountIds.length ? palette.accent : palette.line,
+                opacity: pressed ? 0.75 : 1,
+              },
+            ]}
+          >
+            <AccountIcon iconKey="card" color={palette.accent} size={26} />
+          </Pressable>
+          {compact && data.accountIds.length > 0 && (
+            <View style={styles.roundReset}>
+              <AppButton nativeGlass iconOnly smallCircle rightIcon="decline" title={translations.filters.resetFilters}
+                onPress={() => setAccountIds([])} />
+            </View>
+          )}
+        </View>
+      )}
+    />
+  );
+  const markReady = useStartupScreenLayout('analytics', !loading);
   return (
     <ScreenBackground>
+      <StartupEmptyLayout onLayout={markReady} />
       <SafeAreaView edges={['left', 'right']} style={styles.screen}>
         <View style={styles.fixedTabs}>
           <ScreenTabs<EntryType | 'SUMMARY'>
@@ -142,13 +195,20 @@ function AnalyticsScreen({ initialGroup }: { initialGroup?: number }) {
           />
         </View>
         <FlatList
+          ref={list}
+          onLayout={event => setViewport(event.nativeEvent.layout.height)}
+          onScroll={onScroll}
+          scrollEventThrottle={32}
           style={styles.screen}
-          data={rows}
+          data={summary ? [] : rows}
+          onContentSizeChange={(_width, height) => setContentHeight(height)}
+          scrollEnabled={!summary || contentHeight > viewport}
+          bounces={!summary}
           keyExtractor={(item) => item.id}
           showsVerticalScrollIndicator={false}
           automaticallyAdjustsScrollIndicatorInsets={false}
           contentInsetAdjustmentBehavior="never"
-          contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + 20 }]}
+          contentContainerStyle={[styles.content, { paddingBottom: bottom }]}
           ListHeaderComponent={
             <View style={styles.header}>
               <View accessibilityRole="tablist" style={styles.modes}>
@@ -184,9 +244,13 @@ function AnalyticsScreen({ initialGroup }: { initialGroup?: number }) {
                 )}
                 {!customPeriod && arrow(1)}
               </View>
-              <View style={styles.chartPanel}>
+              <View style={styles.chartPanel} onLayout={event => setPanelTop(event.nativeEvent.layout.y)}>
                 {type === 'SUMMARY' ? (
                   <PeriodSummary
+                    renderFilters={renderFilters}
+                    availableHeight={viewport - bottom - styles.content.paddingTop - panelTop
+                      - (groupFailed && !failed ? errorHeight : 0)}
+                    filtered={data.accountIds.length > 0}
                     key={chartKey}
                     size={chartSize}
                     currency={data.currency}
@@ -198,13 +262,8 @@ function AnalyticsScreen({ initialGroup }: { initialGroup?: number }) {
                 ) : (
                   <View style={styles.chart}>
                     <CategoryChart
-                      key={chartKey}
-                      segments={chartCategories.map((category) => ({
-                        id: category.syncId,
-                        name: getCategoryName(category, language),
-                        color: category.iconColor,
-                        amountMinor: categoryTotals.get(category.syncId) ?? 0,
-                      })).filter((segment) => segment.amountMinor > 0)}
+                      selectionKey={chartKey}
+                      segments={segments}
                       totalAmountMinor={totalMinor}
                       label={type === 'EXPENSE' ? translations.entries.expenses : translations.entries.income}
                       currencyCode={data.currency}
@@ -217,50 +276,12 @@ function AnalyticsScreen({ initialGroup }: { initialGroup?: number }) {
                     />
                   </View>
                 )}
-                {groupFailed && !failed && <Text style={{ color: palette.muted }}>{translations.groups.summaryUnavailable}</Text>}
+                {type !== 'SUMMARY' && renderFilters(false)}
+                {groupFailed && !failed && <Text onLayout={event => setErrorHeight(event.nativeEvent.layout.height)} style={{ color: palette.muted }}>{translations.groups.summaryUnavailable}</Text>}
                 <View style={styles.groupSummaryAction}>
                   <GroupSummaryButton hasSelectedGroups={hasSelectedGroups} disabled={!hasAvailableGroups} hidden={hideSourcesButton}
                     onOpenSources={selection ? () => setSourcesVisible(true) : undefined} />
                 </View>
-                <HomeFilters
-                  accountIds={data.accountIds}
-                  onAccountsChange={setAccountIds}
-                  accountOptions={accounts.filter((account) => account.filterAvailable !== false).map(accountFilterOption)}
-                  palette={palette}
-                  renderAccountTrigger={(open) => (
-                    <View
-                      pointerEvents="box-none"
-                      style={[styles.accountActions, { top: chartSize * 0.89 - 24 }]}
-                    >
-                      <Pressable
-                        accessibilityRole="button"
-                        accessibilityLabel={data.accountIds.length ? translations.filters.selectedAccounts(data.accountIds.length) : translations.filters.allAccounts}
-                        onPress={open}
-                        style={({ pressed }) => [
-                          styles.accountFilter,
-                          {
-                            backgroundColor: data.accountIds.length ? palette.tint : palette.card,
-                            borderColor: data.accountIds.length ? palette.accent : palette.line,
-                            opacity: pressed ? 0.75 : 1,
-                          },
-                        ]}
-                      >
-                        <AccountIcon iconKey="card" color={palette.accent} size={26} />
-                      </Pressable>
-                      {data.accountIds.length > 0 && (
-                        <Pressable
-                          accessibilityRole="button"
-                          onPress={() => setAccountIds([])}
-                          style={styles.resetAccounts}
-                        >
-                          <Text numberOfLines={1} style={[styles.resetAccountsText, { color: palette.accent }]}>
-                            {translations.filters.resetFilters}
-                          </Text>
-                        </Pressable>
-                      )}
-                    </View>
-                  )}
-                />
               </View>
             </View>
           }
@@ -296,6 +317,7 @@ function AnalyticsScreen({ initialGroup }: { initialGroup?: number }) {
             );
           }}
         />
+        {!summary && showReturn && rows.length > 0 && <ChartReturnButton onPress={goUp} />}
       </SafeAreaView>
       <PeriodSelector
         visible={rangeVisible}
@@ -339,14 +361,13 @@ const styles = StyleSheet.create({
   dateText: { textAlign: 'center', fontSize: 15, fontWeight: '600' },
   groupSummaryAction: { position: 'absolute', top: 0, left: 0, zIndex: 1 },
   chartPanel: { position: 'relative' },
-  accountActions: { position: 'absolute', left: 0, alignItems: 'flex-start', gap: 1 },
+  accountActions: { position: 'absolute', left: 0, flexDirection: 'row', alignItems: 'flex-end', gap: 4 },
+  roundReset: { width: 48, height: 48, justifyContent: 'flex-end', alignItems: 'flex-start' },
   accountFilter: {
     width: 48, height: 48, borderRadius: 24, borderWidth: 1,
     alignItems: 'center', justifyContent: 'center',
   },
   chart: { alignItems: 'center', paddingBottom: 8 },
-  resetAccounts: { justifyContent: 'center' },
-  resetAccountsText: { fontSize: 12, lineHeight: 16 },
   card: { minHeight: 62, borderRadius: 16, overflow: 'hidden', padding: 12, flexDirection: 'row', alignItems: 'center' },
   category: { flex: ANALYTICS_LABEL_FLEX, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 8 },
   name: { flex: 1, marginRight: 8, fontSize: 15, fontWeight: '500' },

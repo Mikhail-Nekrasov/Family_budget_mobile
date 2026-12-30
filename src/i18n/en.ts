@@ -139,6 +139,8 @@ export const en = {
       invalid: "Invalid or used link",
       copyError: "Could not copy link",
       shareError: "Could not open share menu",
+      loadError: 'Could not load the invitation',
+      joinError: 'Could not send the request to join',
       reload: "Refresh",
       limit: "Limit of 10 invitations reached",
       item: (group: string) => `Invitation to join “${group}”`,
@@ -255,6 +257,7 @@ export const en = {
     allCategories: 'All categories',
     selectedAccounts: (count: number) => `Accounts · ${count}`,
     selectedCategories: (count: number) => `Categories · ${count}`,
+    toChart: 'Back to chart',
     resetFilters: 'Reset filters',
     closeFilter: 'Close filter',
     filterHint: 'Leave all unchecked to show everything'

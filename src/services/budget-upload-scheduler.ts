@@ -41,7 +41,9 @@ export function createBudgetUploadScheduler(
       const result = await run();
       retryDelay = FIRST_RETRY_MS;
       if (result === 'blocked') stopped = true;
-      if (result === 'more' || requested) nextDelay = CHANGE_DELAY_MS;
+      // Continue the backlog on the next timer turn. Debounce only fresh edits.
+      if (result === 'more') nextDelay = 0;
+      else if (requested) nextDelay = CHANGE_DELAY_MS;
     } catch (error) {
       if (shouldRetry(error)) {
         nextDelay = retryDelay;
@@ -71,7 +73,8 @@ export function createBudgetUploadScheduler(
       requested = true;
       schedule(CHANGE_DELAY_MS);
     },
-    retryNow() {
+    retryNow(joinRunning = false) {
+      if (running && joinRunning) return;
       if (stopped || disposed) return;
       clearTimer();
       requested = true;
@@ -88,5 +91,38 @@ export function createBudgetUploadScheduler(
       stopped = true;
       clearTimer();
     },
+  };
+}
+
+export function canRefreshBudget(status: { phase: string; checkingNetwork: boolean; conflicts: readonly unknown[] }) {
+  return !status.checkingNetwork && status.conflicts.length === 0 &&
+    ['waiting', 'offline', 'synced', 'pending', 'retrying', 'conflict'].includes(status.phase);
+}
+
+// Presentation only. Never hold the sync queue while the icon finishes.
+export function createRefreshIndicator(show: (visible: boolean) => void, now = () => performance.now()) {
+  let started: number | undefined;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  function clear() {
+    if (timer !== undefined) clearTimeout(timer);
+    timer = undefined;
+    if (started === undefined) return;
+    started = undefined;
+    show(false);
+  }
+  return {
+    begin() {
+      if (started !== undefined) return false;
+      started = now();
+      show(true);
+      return true;
+    },
+    finish() {
+      if (started === undefined || timer !== undefined) return;
+      const remaining = 500 - (now() - started);
+      if (remaining > 0) timer = setTimeout(clear, remaining);
+      else clear();
+    },
+    dispose: clear,
   };
 }

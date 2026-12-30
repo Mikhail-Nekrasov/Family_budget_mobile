@@ -1,7 +1,7 @@
 import { useFocusEffect } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
-import { useBudgetDownloadRevision } from '@/hooks/use-budget-download-revision';
+import { useBudgetDataRevision } from '@/hooks/use-budget-download-revision';
 type ListState<Row> =
   | { status: 'ready'; rows: Row[] }
   | { status: 'error' };
@@ -15,21 +15,24 @@ export function useFocusedList<Key extends string, Row>(
   preloadBeforeFocus = false,
 ) {
   type Entry = ListState<Row>;
-  const downloadRevision = useBudgetDownloadRevision();
+  const downloadRevision = useBudgetDataRevision();
   type AllTabs = Record<Key, Entry>;
   type Cache = Partial<AllTabs>;
 
   const [cache, setCache] = useState<Cache>({});
   
   const revision = useRef(0);
+  const fresh = useRef<{ key: Key; load: typeof load; version: number } | null>(null);
   const hasFocused = useRef(false);
   const warmedKey = useRef<Key | null>(null);
 
   useFocusEffect(useCallback(() => {
     if (paused) return;
 
-    const refreshingPreloadedRows = !hasFocused.current && warmedKey.current === key;
     hasFocused.current = true;
+    const saved = fresh.current;
+    if (saved?.key === key && saved.load === load && saved.version === downloadRevision) return;
+    fresh.current = null;
 
     let active = true;
     const startRevision = revision.current;
@@ -39,10 +42,11 @@ export function useFocusedList<Key extends string, Row>(
         const rows = await load(key);
 
         if (active && revision.current === startRevision) {
+          fresh.current = { key, load, version: downloadRevision };
           setCache((current) => {
             const previous = current[key];
             if (
-              refreshingPreloadedRows && previous?.status === 'ready' &&
+              previous?.status === 'ready' &&
               JSON.stringify(previous.rows) === JSON.stringify(rows)
             ) {
               return current;
@@ -65,7 +69,6 @@ export function useFocusedList<Key extends string, Row>(
     return () => {
       active = false;
     };
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- An applied download refreshes the focused query.
   }, [downloadRevision, key, load, paused]));
 
   useEffect(() => {
@@ -75,8 +78,10 @@ export function useFocusedList<Key extends string, Row>(
 
     let active = true;
 
+    const startRevision = revision.current;
     void load(key).then((rows) => {
-      if (!active || hasFocused.current) return;
+      if (!active || hasFocused.current || revision.current !== startRevision) return;
+      fresh.current = { key, load, version: downloadRevision };
       warmedKey.current = key;
       setCache((current) => ({
         ...current,
@@ -89,9 +94,10 @@ export function useFocusedList<Key extends string, Row>(
     });
 
     return () => { active = false; };
-  }, [key, load, preloadBeforeFocus]);
+  }, [downloadRevision, key, load, preloadBeforeFocus]);
 
   function setRows(rows: Row[]) {
+    fresh.current = null;
     revision.current += 1;
     setCache((current) => ({
       ...current,

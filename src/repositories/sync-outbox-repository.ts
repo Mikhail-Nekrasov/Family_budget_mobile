@@ -26,31 +26,41 @@ export function queuedEventTime(payloadJson: string) {
   return queueEventTime === true ? { queueEventTime: true, queuedUpdateAt } : {};
 }
 
-/** Call inside the SAME exclusive transaction as the business-data change. */
+type NewCommand = Pick<PendingSyncCommand,
+  'entityType' | 'entitySyncId' | 'operation' | 'expectedServerVersion'> & { payload: unknown };
+
+/** Call inside the same exclusive transaction as the business-data changes. */
+export async function enqueueSyncCommands(
+  transaction: Pick<SQLiteDatabase, 'runAsync'>,
+  commands: readonly NewCommand[],
+): Promise<string[]> {
+  const ids: string[] = [];
+  // Six bound parameters per row. Keep each statement below 999 parameters.
+  for (let start = 0; start < commands.length; start += 150) {
+    const batch = commands.slice(start, start + 150);
+    const values: (string | number | null)[] = [];
+    for (const command of batch) {
+      const id = randomUUID();
+      ids.push(id);
+      values.push(id, command.entityType, command.entitySyncId, command.operation,
+        JSON.stringify(command.payload), command.expectedServerVersion);
+    }
+    await transaction.runAsync(
+      `INSERT INTO sync_outbox (
+        command_id, entity_type, entity_sync_id, operation, payload_json, expected_server_version
+      ) VALUES ${batch.map(() => '(?,?,?,?,?,?)').join(',')}`,
+      ...values,
+    );
+  }
+  return ids;
+}
+
 export async function enqueueSyncCommand(
   transaction: Pick<SQLiteDatabase, 'runAsync'>,
-  command: {
-    entityType: SyncEntityType;
-    entitySyncId: string;
-    operation: SyncOperation;
-    payload: unknown;
-    expectedServerVersion: number | null;
-  },
+  command: NewCommand,
 ): Promise<string> {
-  const commandId = randomUUID();
-  await transaction.runAsync(
-    `INSERT INTO sync_outbox (
-      command_id, entity_type, entity_sync_id, operation,
-      payload_json, expected_server_version
-    ) VALUES (?, ?, ?, ?, ?, ?)`,
-    commandId,
-    command.entityType,
-    command.entitySyncId,
-    command.operation,
-    JSON.stringify(command.payload),
-    command.expectedServerVersion,
-  );
-  return commandId;
+  const [id] = await enqueueSyncCommands(transaction, [command]);
+  return id;
 }
 
 const COMMAND_COLUMNS = `
@@ -159,7 +169,7 @@ export async function getPendingSyncCommands(
   );
 }
 
-type ClaimedSyncCommand = PendingSyncCommand & {
+export type ClaimedSyncCommand = PendingSyncCommand & {
   request: SyncCommandRequest;
 };
 
@@ -178,10 +188,20 @@ export async function claimNextSyncCommand(
   database: SQLiteDatabase,
   transferTimeZone?: string,
 ): Promise<ClaimedSyncCommand | null> {
-  let claimed: ClaimedSyncCommand | null = null;
+  return (await claimSyncBatch(database, 1, transferTimeZone))[0] ?? null;
+}
+
+export async function claimSyncBatch(
+  database: SQLiteDatabase,
+  limit: number,
+  transferTimeZone?: string,
+): Promise<ClaimedSyncCommand[]> {
+  if (!Number.isInteger(limit) || limit < 1 || limit > 100) throw new RangeError('Invalid batch size');
+  const claimed: ClaimedSyncCommand[] = [];
+  let size = 0;
 
   await database.withExclusiveTransactionAsync(async (transaction) => {
-    const selected = await transaction.getFirstAsync<PendingSyncCommand & { requestJson: string | null }>(
+    const selected = await transaction.getAllAsync<PendingSyncCommand & { requestJson: string | null }>(
       `SELECT ${COMMAND_COLUMNS}, request_json AS requestJson FROM sync_outbox AS candidate
        WHERE candidate.conflict_json IS NULL
          AND (candidate.operation = 'CREATE' OR candidate.expected_server_version IS NOT NULL)
@@ -205,43 +225,44 @@ export async function claimNextSyncCommand(
            )
          )
        ORDER BY CASE WHEN attempts > 0 THEN 0 ELSE 1 END, ${COMMAND_ORDER}
-       LIMIT 1`,
+       LIMIT ?`, limit,
     );
-    if (!selected) return;
+    for (const { requestJson, ...command } of selected) {
+      // Apply account version changes before crossing into another entity type.
+      if (claimed.length && claimed[0].entityType !== command.entityType) break;
+      let request: SyncCommandRequest;
+      if (requestJson !== null) {
+        request = readStoredRequest(requestJson);
+      } else {
+        if (command.attempts > 0) {
+          throw new Error('Attempted sync command has no stored request');
+        }
 
-    const { requestJson, ...command } = selected;
-    if (command.operation !== 'CREATE' && command.expectedServerVersion === null) return;
+        const entryAccount = command.entityType === 'ENTRY' && command.operation !== 'DELETE'
+          ? await transaction.getFirstAsync<{ currencyCode: string }>(
+              `SELECT currency_code AS currencyCode FROM accounts
+               WHERE sync_id = json_extract(?, '$.accountSyncId')`,
+              command.payloadJson,
+            )
+          : null;
 
-    let request: SyncCommandRequest;
-    if (requestJson !== null) {
-      request = readStoredRequest(requestJson);
-    } else {
-      if (command.attempts > 0) {
-        throw new Error('Attempted sync command has no stored request');
+        request = buildSyncCommandRequest(command, {
+          entryAccountCurrencyCode: entryAccount?.currencyCode,
+          transferTimeZone,
+        });
       }
 
-      const entryAccount = command.entityType === 'ENTRY' && command.operation !== 'DELETE'
-        ? await transaction.getFirstAsync<{ currencyCode: string }>(
-            `SELECT currency_code AS currencyCode FROM accounts
-             WHERE sync_id = json_extract(?, '$.accountSyncId')`,
-            command.payloadJson,
-          )
-        : null;
-
-      request = buildSyncCommandRequest(command, {
-        entryAccountCurrencyCode: entryAccount?.currencyCode,
-        transferTimeZone,
-      });
+      size += request.body.length;
+      if (claimed.length && size > 262144) break;
+      await transaction.runAsync(
+        `UPDATE sync_outbox
+         SET attempts = attempts + 1, request_json = COALESCE(request_json, ?)
+         WHERE command_id = ?`,
+        requestJson === null ? JSON.stringify(request) : null,
+        command.commandId,
+      );
+      claimed.push({ ...command, attempts: command.attempts + 1, request });
     }
-
-    await transaction.runAsync(
-      `UPDATE sync_outbox
-       SET attempts = attempts + 1, request_json = COALESCE(request_json, ?)
-       WHERE command_id = ?`,
-      requestJson === null ? JSON.stringify(request) : null,
-      command.commandId,
-    );
-    claimed = { ...command, attempts: command.attempts + 1, request };
   });
 
   return claimed;

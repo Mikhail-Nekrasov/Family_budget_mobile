@@ -28,6 +28,7 @@ type Props = {
   onAccountsChange: (ids: string[]) => void;
   onCategoriesChange?: (ids: string[]) => void;
   accountOptions: Option[];
+  compactReset?: boolean;
   renderAccountTrigger?: (open: () => void) => ReactNode;
   categoryOptions?: Option[];
   periodFilter?: PeriodFilter;
@@ -40,6 +41,7 @@ export function HomeFilters({
   onAccountsChange,
   onCategoriesChange,
   accountOptions,
+  compactReset = false,
   renderAccountTrigger,
   categoryOptions = [],
   periodFilter,
@@ -106,12 +108,12 @@ export function HomeFilters({
               </Pressable>
             )}
           </View>
-          {(accountIds.length > 0 || categoryIds.length > 0 || periodFilter?.active) && (
-            <Pressable accessibilityRole="button" style={[styles.chip, styles.reset, { backgroundColor: palette.card, borderColor: palette.line }]} onPress={() => { onAccountsChange([]); onCategoriesChange?.([]); periodFilter?.onReset(); }}>
-              <Text style={{ color: palette.accent }}>{translations.filters.resetFilters}</Text>
-            </Pressable>
-          )}
         </>
+      )}
+      {!compactReset && (accountIds.length > 0 || categoryIds.length > 0 || periodFilter?.active) && (
+        <Pressable accessibilityRole="button" style={[styles.chip, styles.reset, { backgroundColor: palette.card, borderColor: palette.line }]} onPress={() => { onAccountsChange([]); onCategoriesChange?.([]); periodFilter?.onReset(); }}>
+          <Text style={{ color: palette.accent }}>{translations.filters.resetFilters}</Text>
+        </Pressable>
       )}
       <FormScreen visible={active !== null} onBack={() => setActive(null)}>
         <ScreenBackground>

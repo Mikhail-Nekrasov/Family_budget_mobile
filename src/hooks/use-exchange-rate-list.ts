@@ -1,3 +1,4 @@
+import { useManualRefresh } from '@/hooks/use-manual-refresh';
 import { useNetworkState } from 'expo-network';
 import { useFocusEffect } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
@@ -21,6 +22,7 @@ type LoadState = {
 const EMPTY_DATA: RateListData = { baseCurrency: 'EUR', quotes: [] };
 
 export function useExchangeRateList(date: string | null) {
+  const { refreshing, indicator } = useManualRefresh();
   const database = useSQLiteContext();
   const network = useNetworkState();
   const online = network.isConnected === true && network.isInternetReachable !== false;
@@ -40,6 +42,8 @@ export function useExchangeRateList(date: string | null) {
     const subscription = AppState.addEventListener('change', setAppState);
     return () => subscription.remove();
   }, []);
+
+  useFocusEffect(useCallback(() => () => indicator.finish(), [indicator]));
 
   useFocusEffect(useCallback(() => {
     hasFocused.current = true;
@@ -74,13 +78,14 @@ export function useExchangeRateList(date: string | null) {
         }
       } finally {
         if (active) {
+          indicator.finish();
           setState((current) => ({ ...current, loading: false }));
         }
       }
     }
     void load();
     return () => { active = false; };
-  }, [database, date, online, appState, refreshToken]));
+  }, [database, date, online, appState, refreshToken, indicator]));
 
   useEffect(() => {
     if (!startupPreloadEnabled || date !== null || hasFocused.current) return;
@@ -107,7 +112,9 @@ export function useExchangeRateList(date: string | null) {
     loading: state.date !== date || state.loading,
     failed: state.date === date && state.failed,
     online,
+    refreshing,
     refresh: () => {
+      if (!online || date !== null || !indicator.begin()) return;
       setRefreshToken((current) => current + 1);
     },
   };

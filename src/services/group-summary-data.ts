@@ -29,8 +29,12 @@ export function mergeSummary(personal: SummaryData, snapshots: GroupSnapshot[], 
   const localDefaults = new Map(localCategories.flatMap((category) => category.defaultKey
     ? [[defaultIdentity(category.type, category.defaultKey), category] as const] : []));
   const categoryAliases = new Map<string, string>();
-  const entries = new Map(personal.entries.map((entry) => [entry.syncId, entry]));
-  const personalIds = new Set(entries.keys());
+  const entries = new Map<string, Entry>();
+  const personalIds = new Set<string>();
+  for (const entry of personal.entries) {
+    personalIds.add(entry.syncId);
+    if (snapshots.length) entries.set(entry.syncId, entry);
+  }
 
   function author(value: { createdByUserId?: number | null; createdByUsername?: string | null }) {
     return { createdByUserId: value.createdByUserId, createdByUsername: value.createdByUsername };
@@ -148,11 +152,15 @@ export function mergeSummary(personal: SummaryData, snapshots: GroupSnapshot[], 
       const category = categories.get(id);
       return category !== undefined && filter.types.includes(category.type);
     });
-  const visible = [...entries.values()].filter((entry) => filter.types.includes(entry.type)
+  const selectedAccounts = new Set(accountIds);
+  const selectedCategories = new Set(categoryIds);
+  const visible = (snapshots.length ? [...entries.values()] : personal.entries).filter((entry) => filter.types.includes(entry.type)
     && (!filter.from || entry.dateTime >= filter.from)
     && (!filter.to || entry.dateTime < filter.to)
-    && (accountIds.length === 0 || accountIds.includes(entry.accountSyncId))
-    && ((categoryIds.length === 0 && !filter.strictCategory) || categoryIds.includes(entry.categorySyncId)));
-  visible.sort((a, b) => b.dateTime.localeCompare(a.dateTime));
+    && (accountIds.length === 0 || selectedAccounts.has(entry.accountSyncId))
+    && ((categoryIds.length === 0 && !filter.strictCategory) || selectedCategories.has(entry.categorySyncId)));
+  if (snapshots.length || visible.some((entry, i) => i > 0 && visible[i - 1].dateTime < entry.dateTime)) {
+    visible.sort((a, b) => b.dateTime.localeCompare(a.dateTime));
+  }
   return { entries: visible, accounts: [...accounts.values()], categories: [...categories.values()].filter((category) => filter.types.includes(category.type)), accountIds, categoryIds, personalIds };
 }
