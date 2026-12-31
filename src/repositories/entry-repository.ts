@@ -1,3 +1,4 @@
+import { exactSearch, matchesSearch, searchPatterns } from '@/utils/entry-search';
 import { randomUUID } from 'expo-crypto';
 import type { SQLiteDatabase } from 'expo-sqlite';
 
@@ -27,7 +28,11 @@ export type EntryQuery = {
   to?: Date;
   accountSyncIds?: readonly string[];
   categorySyncIds?: readonly string[];
-  page?: { size: number; after?: Pick<Entry, 'dateTime' | 'syncId'> };
+  search?: string;
+  oldest?: boolean;
+  amountOrder?: 'largest' | 'smallest';
+  chartCurrency?: string;
+  page?: { size: number; after?: Pick<Entry, 'dateTime' | 'syncId'> & { amountMinor?: number } };
 };
 
 export type RecentEntryUsage = {
@@ -130,26 +135,58 @@ export async function getEntries(
     parameters.push(...query.categorySyncIds);
   }
 
+  if (query.search) {
+    // All candidates are checked before slicing the visible list.
+    for (const pattern of searchPatterns(query.search)) {
+      conditions.push("(title GLOB ? OR description GLOB ?)");
+      parameters.push(pattern, pattern);
+    }
+  }
+
+  if (query.chartCurrency) {
+    // Group matching rows before crossing the SQLite bridge. FX rates are daily.
+    if (!query.search || !exactSearch(query.search)) throw new Error('Expected an exact search');
+    return database.getAllAsync<Entry>(`
+      SELECT min(sync_id) AS syncId, null AS serverId, null AS serverVersion, '' AS title,
+        type, sum(amount_minor) AS amountMinor, min(date_time) AS dateTime, null AS description,
+        account_sync_id AS accountSyncId, category_sync_id AS categorySyncId
+      FROM entries WHERE ${conditions.join(' AND ')}
+      GROUP BY account_sync_id, category_sync_id,
+        CASE WHEN account_sync_id IN (SELECT sync_id FROM accounts WHERE currency_code = ?)
+          THEN '' ELSE substr(date_time,1,10) END`, ...parameters, query.chartCurrency);
+  }
+  const direction = query.amountOrder === 'largest' ? 'DESC' : 'ASC';
   if (query.page) {
     if (!Number.isSafeInteger(query.page.size) || query.page.size < 1) throw new RangeError('Invalid page size');
     const cursor = query.page.after;
     if (cursor) {
-      conditions.push('(date_time < ? OR (date_time = ? AND sync_id > ?))');
+      if (query.amountOrder) {
+        if (cursor.amountMinor === undefined) throw new Error('Missing amount cursor');
+        conditions.push(`(amount_minor ${direction === 'DESC' ? '<' : '>'} ? OR (amount_minor = ?
+          AND (date_time < ? OR (date_time = ? AND sync_id > ?))))`);
+        parameters.push(String(cursor.amountMinor), String(cursor.amountMinor));
+      } else {
+        conditions.push(query.oldest ? '(date_time > ? OR (date_time = ? AND sync_id > ?))'
+          : '(date_time < ? OR (date_time = ? AND sync_id > ?))');
+      }
       parameters.push(cursor.dateTime, cursor.dateTime, cursor.syncId);
     }
     parameters.push(String(query.page.size));
   }
 
-  return database.getAllAsync<Entry>(
+  const rows = await database.getAllAsync<Entry>(
     `
       SELECT ${ENTRY_COLUMNS}
       FROM entries
       WHERE ${conditions.join(' AND ')}
-      ORDER BY date_time DESC, sync_id
+      ORDER BY ${query.amountOrder ? `amount_minor ${direction},` : ''} date_time ${query.oldest ? 'ASC' : 'DESC'}, sync_id
       ${query.page ? 'LIMIT ?' : ''}
     `,
     ...parameters,
   );
+  if (!query.search || exactSearch(query.search)) return rows;
+  const words = query.search.split(' ');
+  return rows.filter(entry => matchesSearch(entry, words));
 }
 
 export async function getEntryBySyncId(

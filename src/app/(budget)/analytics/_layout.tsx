@@ -27,7 +27,13 @@ export default function AnalyticsLayout() {
           headerShown: false,
         }}
       />
-      <Stack.Screen name="entries" options={{ headerBackButtonDisplayMode: 'minimal' }} />
+      <Stack.Screen name="entries" options={({ route }) => {
+        const type = (route.params as { type?: string } | undefined)?.type;
+        return {
+          headerBackButtonDisplayMode: 'minimal' as const,
+          title: type === 'INCOME' ? translations.entries.income : translations.entries.expenses,
+        };
+      }} />
     </Stack>
   );
 }

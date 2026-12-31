@@ -24,11 +24,12 @@ type Props = {
   primaryCurrency: string;
   enabled: boolean;
   chartKey: string;
+  collectAmounts?: boolean;
   splitByType?: boolean;
 };
 
 export function useEntryConversion({
-  entries, accounts, categories, primaryCurrency, enabled, chartKey, splitByType = false,
+  entries, accounts, categories, primaryCurrency, enabled, chartKey, collectAmounts = false, splitByType = false,
 }: Props) {
   const database = useSQLiteContext();
   const network = useNetworkState();
@@ -112,10 +113,11 @@ export function useEntryConversion({
     return () => { active = false; };
   }, [database, requestKey, enabled, online, appState]);
 
-  const totals = useMemo(
-    () => splitByType ? null : calculateEntryTotals(entries, accounts, primaryCurrency, historical, current),
-    [entries, accounts, primaryCurrency, historical, current, splitByType],
-  );
+  const { totals, amounts } = useMemo(() => {
+    const amounts = collectAmounts ? new Map<string, number>() : undefined;
+    const totals = splitByType ? null : calculateEntryTotals(entries, accounts, primaryCurrency, historical, current, amounts);
+    return { totals, amounts };
+  }, [entries, accounts, primaryCurrency, historical, current, splitByType, collectAmounts]);
   const byType = useMemo(() => {
     if (!splitByType) return null;
     const income = entries.filter((entry) => entry.type === 'INCOME');
@@ -138,6 +140,7 @@ export function useEntryConversion({
   const shownTotals = retained ? retained.totals : totals;
   const shownByType = retained ? retained.byType : byType;
   return {
+    amounts,
     chartCategories: retained?.categories ?? categories,
     categoryTotals: shownTotals?.categoryTotals ?? new Map<string, number>(),
     conversionIncomplete: incomplete && !retained,

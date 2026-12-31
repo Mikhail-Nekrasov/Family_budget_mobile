@@ -40,7 +40,7 @@ export function createOverviewReader() {
 export async function nextHomePage(db: SQLiteDatabase, page: HomePage): Promise<HomePage> {
   if (!page.more) return page;
   const last = page.rows[page.rows.length - 1];
-  const after = last && { dateTime: last.dateTime, syncId: last.syncId };
+  const after = last && { dateTime: last.dateTime, syncId: last.syncId, amountMinor: last.amountMinor };
   const rows = await summaryEntries(db, { ...page.query, page: { size: HOME_PAGE, after } }, page.revision);
   return { ...page, rows: page.rows.concat(rows), more: rows.length === HOME_PAGE };
 }

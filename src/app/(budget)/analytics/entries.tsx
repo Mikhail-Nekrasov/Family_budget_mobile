@@ -1,10 +1,13 @@
+import { EntrySearchField, EntryTools, SearchCollapse, useEntrySearch } from '@/components/entry-search';
+import { useEntryConversion } from '@/hooks/use-entry-conversion';
+import { matchesSearch, orderEntries } from '@/utils/entry-search';
 import { InfoMessage } from '@/components/info-message';
 import { parseSummarySelection, type SummarySelection } from '@/services/summary-selection';
 import { FormScreen } from '@/components/form-screen';
 import { useThemeColors } from '@/hooks/use-theme-colors';
 import { Stack, useLocalSearchParams } from 'expo-router';
-import { useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, FlatList, StyleSheet, Text } from 'react-native';
+import { useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { ActivityIndicator, FlatList, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaProvider, SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { EntryForm, type EntryFormProps } from '@/components/entries/entry-form';
@@ -59,7 +62,14 @@ export default function AnalyticsEntriesRoute() {
 
 function CategoryEntries({ categoryId, period, type, accountIds, selection }: { categoryId: string; period: EntryPeriod; type: EntryType; accountIds: string[]; selection?: SummarySelection }) {
   const { translations, language, locale } = useLanguage();
-  const { data, loading, failed, loadMore } = useAnalyticsEntries(type, period, categoryId, accountIds, selection);
+  const search = useEntrySearch(true);
+  const list = useRef<FlatList<Entry>>(null);
+  useLayoutEffect(() => {
+    list.current?.scrollToOffset({ offset: 0, animated: false });
+  }, [search.order]);
+  const { data, loading, failed, loadMore, personalOnly } = useAnalyticsEntries(
+    type, period, categoryId, accountIds, selection, false, search.query, search.order,
+  );
   const [editingEntry, setEditingEntry] = useState<Entry | null>(null);
   const [sharedEntry, setSharedEntry] = useState<EntryFormProps['shared']>();
   const entrySaving = useRef(false);
@@ -69,16 +79,29 @@ function CategoryEntries({ categoryId, period, type, accountIds, selection }: { 
   const text = colors.textPrimary;
   const category = data.categories.find((item) => item.syncId === categoryId);
   const accounts = useMemo(() => new Map(data.accounts.map(account => [account.syncId, account])), [data.accounts]);
-  const entries = useMemo(() => data.entries.filter(entry => accounts.has(entry.accountSyncId)), [accounts, data.entries]);
+  const mixedSearch = personalOnly ? '' : search.query;
+  const filtered = useMemo(() => {
+    const words = mixedSearch.split(' ');
+    return data.entries.filter(entry => accounts.has(entry.accountSyncId) && (!mixedSearch || matchesSearch(entry, words)));
+  }, [accounts, data.entries, mixedSearch]);
+  const forConversion = useMemo(() => search.amount ? filtered : [], [search.amount, filtered]);
+  const { amounts } = useEntryConversion({
+    entries: forConversion, accounts: data.accounts, categories: data.categories,
+    primaryCurrency: data.currency, enabled: search.amount && !loading, chartKey: categoryId, collectAmounts: search.amount,
+  });
+  const entries = useMemo(() => orderEntries(filtered, search.order, amounts), [filtered, search.order, amounts]);
   const income = type === 'INCOME';
   const name = category ? getCategoryName(category, language) : translations.categories.entryCategory;
   const title = translations.analytics.analyticsEntriesTitle(name, formatEntryPeriod(period, locale, translations.periods.periodAllTime));
 
   return (
     <ScreenBackground>
-      <Stack.Screen options={{ title: income ? translations.entries.income : translations.entries.expenses }} />
       <SafeAreaView edges={['left', 'right']} style={styles.screen}>
         <FlatList
+          ref={list}
+          onScrollBeginDrag={search.collapse}
+          automaticallyAdjustKeyboardInsets
+          keyboardShouldPersistTaps="handled"
           data={entries}
           onEndReached={() => { void loadMore(); }}
           onEndReachedThreshold={0.5}
@@ -87,10 +110,18 @@ function CategoryEntries({ categoryId, period, type, accountIds, selection }: { 
           automaticallyAdjustsScrollIndicatorInsets={false}
           contentInsetAdjustmentBehavior="never"
           contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + 20 }]}
-          ListHeaderComponent={<Text accessibilityRole="header" style={[styles.title, { color: text }]}>{title}</Text>}
+          ListHeaderComponent={<SearchCollapse open={search.open}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+              <View style={{ flexShrink: 1, backgroundColor: colors.surface, borderRadius: 16, height: 48, justifyContent: 'center', paddingHorizontal: 12 }}>
+                <Text accessibilityRole="header" numberOfLines={2} adjustsFontSizeToFit minimumFontScale={0.75} style={[styles.title, { color: text }]}>{title}</Text>
+              </View>
+              <EntryTools search={search} />
+            </View>
+            <EntrySearchField search={search} reset={search.reset} />
+          </SearchCollapse>}
           ListEmptyComponent={loading ? <ActivityIndicator color={text} /> : (
             <InfoMessage tone={failed ? 'error' : 'info'}>
-              {failed ? translations.entries.loadEntriesError : translations.periods.noEntriesInPeriod}
+              {failed ? translations.entries.loadEntriesError : search.query ? translations.filters.noMatches : translations.periods.noEntriesInPeriod}
             </InfoMessage>
           )}
           renderItem={({ item }) => {
@@ -151,5 +182,5 @@ function CategoryEntries({ categoryId, period, type, accountIds, selection }: { 
 const styles = StyleSheet.create({
   screen: { flex: 1 },
   content: { paddingHorizontal: 16, paddingTop: 16, paddingBottom: 20, gap: 8 },
-  title: { fontSize: 20, fontWeight: '600', marginBottom: 6 },
+  title: { fontSize: 16, lineHeight: 19, fontWeight: '600' },
 });

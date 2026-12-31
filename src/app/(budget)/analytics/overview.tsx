@@ -12,7 +12,7 @@ import { FlatList, Pressable, StyleSheet, Text, View, useWindowDimensions } from
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { AppButton } from '@/components/app-button';
-import { AccountIcon } from '@/components/accounts/account-icon';
+import { resetCaption } from '@/utils/entry-search';
 import { ANALYTICS_LABEL_FLEX, MetricValues } from '@/components/analytics/metric-values';
 import { PeriodSummary } from '@/components/analytics/period-summary';
 import { CategoryChart } from '@/components/category-chart';
@@ -152,24 +152,12 @@ function AnalyticsScreen({ initialGroup }: { initialGroup?: number }) {
           pointerEvents="box-none"
           style={[styles.accountActions, { top: chartSize * 0.89 - 24 }]}
         >
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={data.accountIds.length ? translations.filters.selectedAccounts(data.accountIds.length) : translations.filters.allAccounts}
-            onPress={open}
-            style={({ pressed }) => [
-              styles.accountFilter,
-              {
-                backgroundColor: data.accountIds.length ? palette.tint : palette.card,
-                borderColor: data.accountIds.length ? palette.accent : palette.line,
-                opacity: pressed ? 0.75 : 1,
-              },
-            ]}
-          >
-            <AccountIcon iconKey="card" color={palette.accent} size={26} />
-          </Pressable>
+          <AppButton nativeGlass iconOnly rightIcon="accountFilter"
+            title={data.accountIds.length ? translations.filters.selectedAccounts(data.accountIds.length) : translations.filters.allAccounts}
+            variant={data.accountIds.length ? 'primary' : 'default'} onPress={open} />
           {compact && data.accountIds.length > 0 && (
             <View style={styles.roundReset}>
-              <AppButton nativeGlass iconOnly smallCircle rightIcon="decline" title={translations.filters.resetFilters}
+              <AppButton nativeGlass iconOnly smallCircle rightIcon="decline" title={resetCaption(translations.filters.resetFilters, [translations.navigation.accounts])}
                 onPress={() => setAccountIds([])} />
             </View>
           )}
@@ -312,7 +300,12 @@ function AnalyticsScreen({ initialGroup }: { initialGroup?: number }) {
                 <EntryCardSurface />
                 <View style={styles.category}>
                   <IconBadge kind="category" iconKey={item.category.iconKey} color={item.color} size={40} />
-                  <Text numberOfLines={2} style={[styles.name, { color: palette.text }]}>{item.name}</Text>
+                  <View style={styles.name}>
+                    {item.name.trim().split(/ +/).map((word, index) => (
+                      <Text key={index} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.78}
+                        style={[styles.word, { color: palette.text }]}>{word}</Text>
+                    ))}
+                  </View>
                 </View>
                 <MetricValues amount={amount} share={share} textColor={palette.text} shareColor={palette.muted} />
               </Pressable>
@@ -365,12 +358,9 @@ const styles = StyleSheet.create({
   chartPanel: { position: 'relative' },
   accountActions: { position: 'absolute', left: 0, flexDirection: 'row', alignItems: 'flex-end', gap: 4 },
   roundReset: { width: 48, height: 48, justifyContent: 'flex-end', alignItems: 'flex-start' },
-  accountFilter: {
-    width: 48, height: 48, borderRadius: 24, borderWidth: 1,
-    alignItems: 'center', justifyContent: 'center',
-  },
   chart: { alignItems: 'center', paddingBottom: 8 },
   card: { minHeight: 62, borderRadius: 16, overflow: 'hidden', padding: 12, flexDirection: 'row', alignItems: 'center' },
-  category: { flex: ANALYTICS_LABEL_FLEX, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 8 },
-  name: { flex: 1, marginRight: 8, fontSize: 15, fontWeight: '500' },
+  category: { flex: ANALYTICS_LABEL_FLEX * 1.24, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 8 },
+  name: { flex: 1, marginRight: 6, flexDirection: 'row', flexWrap: 'wrap', columnGap: 4, alignItems: 'baseline' },
+  word: { maxWidth: '100%', fontSize: 15, fontWeight: '500' },
 });

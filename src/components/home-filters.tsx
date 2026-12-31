@@ -1,3 +1,4 @@
+import { resetCaption } from '@/utils/entry-search';
 import { InfoMessage } from '@/components/info-message';
 import { useBudgetAuth } from '@/components/budget-auth';
 import { IconBadge } from '@/components/icons/icon-badge';
@@ -29,6 +30,10 @@ type Props = {
   onAccountsChange: (ids: string[]) => void;
   onCategoriesChange?: (ids: string[]) => void;
   accountOptions: Option[];
+  searchField?: ReactNode;
+  onFilterHeight?: (height: number) => void;
+  searchLabels?: (string | false)[];
+  resetSearch?: () => void;
   compactReset?: boolean;
   renderAccountTrigger?: (open: () => void) => ReactNode;
   categoryOptions?: Option[];
@@ -42,6 +47,7 @@ export function HomeFilters({
   onAccountsChange,
   onCategoriesChange,
   accountOptions,
+  searchField, onFilterHeight, searchLabels = [], resetSearch,
   compactReset = false,
   renderAccountTrigger,
   categoryOptions = [],
@@ -78,7 +84,8 @@ export function HomeFilters({
     <>
       {renderAccountTrigger ? renderAccountTrigger(() => openFilter('accounts')) : (
         <>
-          <View style={styles.row}>
+          <View style={styles.row}
+            onLayout={onFilterHeight ? event => onFilterHeight(event.nativeEvent.layout.height) : undefined}>
             <Pressable accessibilityRole="button" onPress={() => openFilter('accounts')}
               style={[styles.chip, { backgroundColor: palette.card, borderColor: accountIds.length ? palette.accent : palette.line }]}>
               <Text style={{ color: palette.text }}>
@@ -111,9 +118,15 @@ export function HomeFilters({
           </View>
         </>
       )}
-      {!compactReset && (accountIds.length > 0 || categoryIds.length > 0 || periodFilter?.active) && (
-        <Pressable accessibilityRole="button" style={[styles.chip, styles.reset, { backgroundColor: palette.card, borderColor: palette.line }]} onPress={() => { onAccountsChange([]); onCategoriesChange?.([]); periodFilter?.onReset(); }}>
-          <Text style={{ color: palette.accent }}>{translations.filters.resetFilters}</Text>
+      {searchField}
+      {!compactReset && (resetSearch || accountIds.length > 0 || categoryIds.length > 0 || periodFilter?.active) && (
+        <Pressable accessibilityRole="button" style={[styles.chip, styles.reset, { backgroundColor: palette.card, borderColor: palette.line }]} onPress={() => { onAccountsChange([]); onCategoriesChange?.([]); periodFilter?.onReset(); resetSearch?.(); }}>
+          <Text style={{ color: palette.accent, textAlign: 'center' }}>{resetCaption(translations.filters.resetFilters, [
+            accountIds.length > 0 && translations.navigation.accounts,
+            categoryIds.length > 0 && translations.navigation.categories,
+            periodFilter?.active && translations.periods.periodTitle,
+            ...searchLabels,
+          ])}</Text>
         </Pressable>
       )}
       <FormScreen visible={active !== null} onBack={() => setActive(null)}>
@@ -179,7 +192,7 @@ const styles = StyleSheet.create({
     paddingTop: 8
   },
   chip: { flex: 1, borderWidth: 1, borderRadius: 20, minHeight: 44, paddingHorizontal: 10, justifyContent: 'center', alignItems: 'center' },
-  reset: { flex: 0, marginTop: 8 },
+  reset: { flex: 0, marginTop: 8, paddingHorizontal: 18, paddingVertical: 10 },
   filterScreen: { flex: 1, paddingHorizontal: 20, paddingTop: 16, paddingBottom: 8 },
   options: { marginVertical: 12 },
   bulkActions: { flexDirection: 'row', gap: 8, marginTop: 12 },

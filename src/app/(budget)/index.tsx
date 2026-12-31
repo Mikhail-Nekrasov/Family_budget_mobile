@@ -15,6 +15,8 @@ import { GroupSummaryButton } from '@/components/groups/group-summary-button';
 import { useGroupSummary } from '@/hooks/use-group-summary';
 import { EMPTY_SUMMARY, mergeSummary, summaryBounds } from '@/services/group-summary-data';
 import { ChartReturnButton, useChartReturn } from '@/components/chart-return';
+import { EntrySearchField, EntryTools, SearchCollapse, useEntrySearch } from '@/components/entry-search';
+import { exactSearch, matchesSearch, orderEntries } from '@/utils/entry-search';
 import { HomeFilters, accountFilterOption } from '@/components/home-filters';
 import { MenuButton } from '@/components/menu-button';
 import { PeriodSelector } from '@/components/periods/period-selector';
@@ -49,9 +51,12 @@ import { getCurrencySymbol } from '@/utils/format-money';
 
 import { useBudgetDataRevision } from '@/hooks/use-budget-download-revision';
 import { useSQLiteContext } from 'expo-sqlite';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useReducedMotion } from 'react-native-reanimated';
 import {
   FlatList,
+  Keyboard,
+  Platform,
   Pressable,
   StyleSheet,
   Text,
@@ -87,16 +92,21 @@ export default function HomeScreen() {
 
   const offline = useOffline();
   const { snapshots, includesPersonal, loading: groupLoading, failed: groupFailed, hasSelectedGroups, hasAvailableGroups, hideSourcesButton } = useGroupSummary(undefined, true);
-  const paged = includesPersonal && snapshots.length === 0;
-  const queryKey = JSON.stringify([type, period, paged, accountIds, categoryIds]);
+  const search = useEntrySearch();
+  const personalOnly = includesPersonal && snapshots.length === 0;
+  const amountOrder: HomePage['query']['amountOrder'] = search.order === 'largest' || search.order === 'smallest' ? search.order : undefined;
+  const oldest = search.order === 'oldest';
+  const sqlSearch = personalOnly ? search.query : '';
+  const scope = JSON.stringify([type, period, personalOnly, accountIds, categoryIds]);
+  const queryKey = JSON.stringify([scope, amountOrder, sqlSearch, oldest]);
   const [readMetadata] = useState(createMetadataReader);
   const [readOverview] = useState(createOverviewReader);
   const [page, setPage] = useState<HomePage>();
   const loadingPage = useRef<HomePage | undefined>(undefined);
   const depth = useRef({ key: '', count: HOME_PAGE });
   const [groupDepth, setGroupDepth] = useState({ key: '', count: HOME_PAGE });
-  const [loaded, setLoaded] = useState<{ key: string; status: 'ready' | 'error' }>();
-  const status = loaded?.key === queryKey ? loaded.status : 'loading';
+  const [loaded, setLoaded] = useState<{ key: string; scope: string; paged: boolean; query: string; status: 'ready' | 'error' }>();
+  const status = loaded?.scope === scope ? loaded.status : 'loading';
   const { user } = useBudgetAuth();
   const { refreshInvitations, inboxCount } = useGroupDirectory();
   useFocusEffect(useCallback(() => { void refreshInvitations(); }, [refreshInvitations]));
@@ -133,15 +143,19 @@ export default function HomeScreen() {
         async function readHome() {
           const meta = await readMetadata(database, type, downloadRevision);
           const bounds = periodBounds(period);
-          if (!paged) {
-            const loadedEntries = await summaryEntries(database, { type, ...bounds }, downloadRevision);
-            return { meta, loadedEntries, first: undefined };
-          }
           const query = {
-            type, ...bounds,
+            type, ...bounds, oldest, amountOrder, search: sqlSearch,
             accountSyncIds: accountIds.filter(id => meta.accounts.some(item => item.syncId === id)),
             categorySyncIds: categoryIds.filter(id => meta.categories.some(item => item.syncId === id)),
-          };
+          } as const;
+          const sameCurrency = !amountOrder || meta.accounts.every(account =>
+            (query.accountSyncIds.length > 0 && !query.accountSyncIds.includes(account.syncId)) ||
+            account.currencyCode === meta.currency);
+          if (!personalOnly || !exactSearch(sqlSearch) || !sameCurrency) {
+            const loadedEntries = await summaryEntries(database, personalOnly
+              ? { ...query, amountOrder: undefined } : { type, ...bounds }, downloadRevision);
+            return { meta, loadedEntries, first: undefined };
+          }
           const firstPage = async () => {
             let next: HomePage = { key: queryKey, query, revision: downloadRevision, rows: [], more: true };
             const count = depth.current.key === queryKey ? depth.current.count : HOME_PAGE;
@@ -151,7 +165,9 @@ export default function HomeScreen() {
             return next;
           };
           const [loadedEntries, first] = await Promise.all([
-            readOverview(database, [type], bounds, meta.currency, downloadRevision),
+            sqlSearch
+              ? summaryEntries(database, { ...query, chartCurrency: meta.currency }, downloadRevision)
+              : readOverview(database, [type], bounds, meta.currency, downloadRevision),
             firstPage(),
           ]);
           return { meta, loadedEntries, first };
@@ -164,14 +180,14 @@ export default function HomeScreen() {
         setAccounts(meta.accounts);
         setCategories(meta.categories);
         setEntries(loadedEntries);
-        setLoaded({ key: queryKey, status: 'ready' });
+        setLoaded({ key: queryKey, scope, paged: !!first, query: sqlSearch, status: 'ready' });
       } catch {
         if (__DEV__) console.warn('Failed to load home data');
 
         if (active) {
           setPage(undefined);
           setEntries([]);
-          setLoaded({ key: queryKey, status: 'error' });
+          setLoaded({ key: queryKey, scope, paged: false, query: sqlSearch, status: 'error' });
         }
       }
     }
@@ -181,7 +197,7 @@ export default function HomeScreen() {
     return () => {
       active = false;
     };
-  }, [database, downloadRevision, period, queryKey, type, accountIds, categoryIds, paged, readOverview, readMetadata]);
+  }, [database, downloadRevision, period, queryKey, scope, oldest, personalOnly, sqlSearch, type, accountIds, categoryIds, amountOrder, readOverview, readMetadata]);
 
   const prepared = useRef(false);
   useEffect(() => {
@@ -198,7 +214,13 @@ export default function HomeScreen() {
     includesPersonal ? { accounts: localAccounts, categories: localCategories, entries: status === 'ready' ? localEntries : [] } : EMPTY_SUMMARY,
     snapshots, { types: [type], ...summaryBounds(periodBounds(period)), accountIds, categoryIds }, localCategories,
   ), [accountIds, categoryIds, includesPersonal, localAccounts, localCategories, localEntries, period, snapshots, status, type]);
-  const { accounts, categories, entries } = summary;
+  const { accounts, categories } = summary;
+  const mixedSearch = personalOnly ? '' : search.query;
+  const entries = useMemo(() => {
+    if (!mixedSearch) return summary.entries;
+    const words = mixedSearch.split(' ');
+    return summary.entries.filter(entry => matchesSearch(entry, words));
+  }, [mixedSearch, summary.entries]);
 
   if (!offline && status === 'ready' && !groupLoading && !groupFailed) {
     if (summary.accountIds.length !== accountIds.length) setAccountIds(summary.accountIds);
@@ -207,16 +229,39 @@ export default function HomeScreen() {
 
   const accountsById = useMemo(() => new Map(accounts.map(account => [account.syncId, account])), [accounts]);
   const categoriesById = useMemo(() => new Map(categories.map(category => [category.syncId, category])), [categories]);
-  const groupLimit = groupDepth.key === queryKey ? groupDepth.count : HOME_PAGE;
+  const markStartupLayout = useStartupScreenLayout('home', status !== 'loading');
+
+  const chartCurrencyCode = primaryCurrency;
+
+  const {
+    amounts, categoryTotals,
+    chartCategories,
+    conversionIncomplete,
+    totalMinor,
+    loading: converting,
+  } = useEntryConversion({
+    entries,
+    accounts,
+    categories,
+    primaryCurrency,
+    enabled: status === 'ready' && !groupLoading,
+    collectAmounts: search.amount && !loaded?.paged,
+    chartKey: JSON.stringify([type, period, loaded?.query, mixedSearch, accountIds, categoryIds, includesPersonal, snapshots.map(({ group }) => group?.id)]),
+  });
+
+  const listKey = JSON.stringify([queryKey, mixedSearch, search.order]);
+  const groupLimit = groupDepth.key === listKey ? groupDepth.count : HOME_PAGE;
+  const ordered = useMemo(() => loaded?.paged ? entries : orderEntries(entries, search.order, amounts),
+    [loaded?.paged, entries, search.order, amounts]);
   const visibleEntries = useMemo(() => {
-    if (paged) return page?.key === queryKey ? page.rows : [];
+    if (loaded?.paged && status === 'ready') return page?.key === loaded.key ? page.rows : [];
     if (status !== 'ready') return [];
-    return entries.filter(entry => accountsById.has(entry.accountSyncId)).slice(0, groupLimit);
-  }, [accountsById, entries, groupLimit, page, paged, queryKey, status]);
+    return ordered.filter(entry => accountsById.has(entry.accountSyncId)).slice(0, groupLimit);
+  }, [accountsById, ordered, groupLimit, page, loaded, status]);
   async function loadMore() {
-    if (status !== 'ready' || groupLoading) return;
-    if (!paged) {
-      if (visibleEntries.length === groupLimit) setGroupDepth({ key: queryKey, count: groupLimit + HOME_PAGE });
+    if (loaded?.key !== queryKey || status !== 'ready' || groupLoading) return;
+    if (!loaded.paged) {
+      if (visibleEntries.length === groupLimit) setGroupDepth({ key: listKey, count: groupLimit + HOME_PAGE });
       return;
     }
     if (!page?.more || page.key !== queryKey || page.revision !== downloadRevision || loadingPage.current === page) return;
@@ -231,25 +276,6 @@ export default function HomeScreen() {
       if (loadingPage.current === page) loadingPage.current = undefined;
     }
   }
-  const markStartupLayout = useStartupScreenLayout('home', status !== 'loading');
-
-  const chartCurrencyCode = primaryCurrency;
-
-  const {
-    categoryTotals,
-    chartCategories,
-    conversionIncomplete,
-    totalMinor,
-    loading: converting,
-  } = useEntryConversion({
-    entries,
-    accounts,
-    categories,
-    primaryCurrency,
-    enabled: status === 'ready' && !groupLoading,
-    chartKey: JSON.stringify([type, period, accountIds, categoryIds, includesPersonal, snapshots.map(({ group }) => group?.id)]),
-  });
-
   const segments = useMemo<ChartSegment[]>(() => chartCategories
     .map((category) => ({
       id: category.syncId,
@@ -276,7 +302,40 @@ export default function HomeScreen() {
     };
   }, [accounts, locale]);
 
-  const { list, onScroll, visible: showReturn, goUp } = useChartReturn<Entry>(JSON.stringify([type, period, accountIds, categoryIds]), chartSize + 48);
+  const { list, onScroll, visible: showReturn, goUp } = useChartReturn<Entry>(JSON.stringify([type, period, accountIds, categoryIds, search.order]), chartSize + 48);
+
+  const [viewport, setViewport] = useState(0);
+  const [chartHeight, setChartHeight] = useState(0);
+  const [rowHeight, setRowHeight] = useState(0);
+  // Leave half the 8 pt gap above the input visible below the tabs.
+  const anchor = chartHeight && rowHeight ? chartHeight + rowHeight + 4 : 0;
+  const aligned = useRef(false);
+  const reduceMotion = useReducedMotion();
+  const [keyboardHeight, setKeyboardHeight] = useState(0);
+  useEffect(() => {
+    if (Platform.OS !== 'ios' || !search.open) return;
+    const show = Keyboard.addListener('keyboardWillShow', event => setKeyboardHeight(event.endCoordinates.height));
+    const hide = Keyboard.addListener('keyboardWillHide', () => setKeyboardHeight(0));
+    return () => { show.remove(); hide.remove(); setKeyboardHeight(0); };
+  }, [search.open]);
+
+  // Align once per opening. The input then scrolls with the other filters.
+  useLayoutEffect(() => {
+    if (search.open) {
+      if (!aligned.current && viewport && anchor && list.current) {
+        aligned.current = true;
+        list.current.scrollToOffset({ offset: anchor, animated: !reduceMotion });
+      }
+    } else {
+      if (aligned.current && !search.dragged) goUp();
+      aligned.current = false;
+    }
+  }, [anchor, viewport, list, reduceMotion, search.open, search.dragged, goUp]);
+
+  function resetSearch() {
+    search.reset();
+    if (!search.open) goUp();
+  }
 
   function changePeriod(direction: -1 | 1) {
     setPeriod((current) => shiftPeriod(current, direction));
@@ -314,9 +373,16 @@ export default function HomeScreen() {
           <View style={{ width: 48 }}>{inboxCount > 0 && <GroupInvitationsButton />}</View>
         </View>
 
+        <View style={styles.screen} onLayout={event => setViewport(event.nativeEvent.layout.height)}>
         <FlatList
           ref={list}
-          onScroll={onScroll}
+          onScrollBeginDrag={search.collapse}
+          keyboardShouldPersistTaps="handled"
+          automaticallyAdjustKeyboardInsets={false}
+          onScroll={event => {
+            onScroll(event);
+            if (search.dragged && event.nativeEvent.contentOffset.y <= 0) search.setDragged(false);
+          }}
           scrollEventThrottle={32}
           showsVerticalScrollIndicator={false}
           contentInsetAdjustmentBehavior="never"
@@ -324,8 +390,13 @@ export default function HomeScreen() {
           onEndReached={() => { void loadMore(); }}
           onEndReachedThreshold={0.5}
           keyExtractor={(entry) => entry.syncId}
-          contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + 72 }]}
+          contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + 72 },
+            (search.open || search.dragged) && {
+              minHeight: viewport + anchor,
+              paddingBottom: Math.max(insets.bottom + 72, keyboardHeight + 12),
+            }]}
           ListHeaderComponent={<View style={styles.header}>
+            <View onLayout={event => setChartHeight(event.nativeEvent.layout.height)}>
             <View
               style={styles.period}
               onLayout={({ nativeEvent }) => reportHomeChartRowHeight('period', nativeEvent.layout.height)}
@@ -343,6 +414,7 @@ export default function HomeScreen() {
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel={`${translations.periods.periodTitle}: ${periodLabel}`}
+                hitSlop={{ top: 3, bottom: 3 }}
                 onPress={() => setPeriodVisible(true)}
                 style={({ pressed }) => [
                   styles.periodButton,
@@ -380,6 +452,9 @@ export default function HomeScreen() {
                 trackColor={palette.line}
               />
 
+              <View style={[styles.actionAnchor, { left: 0 }]}>
+                <EntryTools search={search} vertical />
+              </View>
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel={
@@ -393,6 +468,7 @@ export default function HomeScreen() {
                   setCreateVisible(true);
                 }}
                 style={[
+                  styles.actionAnchor,
                   styles.addButton,
                   { backgroundColor: palette.accent },
                 ]}
@@ -407,7 +483,14 @@ export default function HomeScreen() {
                 </Text>
               </Pressable>
             </View>
-            <HomeFilters accountIds={summary.accountIds} categoryIds={summary.categoryIds}
+            </View>
+            <SearchCollapse open={search.open}>
+            <HomeFilters
+              onFilterHeight={setRowHeight}
+              searchField={<EntrySearchField search={search} />}
+              searchLabels={search.labels}
+              resetSearch={search.active ? resetSearch : undefined}
+              accountIds={summary.accountIds} categoryIds={summary.categoryIds}
               onAccountsChange={setAccountIds} onCategoriesChange={setCategoryIds}
               accountOptions={accounts.filter((account) => account.filterAvailable !== false).map(accountFilterOption)}
               categoryOptions={categories.map((category) => ({
@@ -416,6 +499,7 @@ export default function HomeScreen() {
                 name: getCategoryName(category, language),
               }))}
               palette={palette} />
+            </SearchCollapse>
             {groupFailed && <InfoMessage tone={offline ? 'info' : 'error'}>{translations.groups.summaryUnavailable}</InfoMessage>}
           </View>}
           ListEmptyComponent={
@@ -423,7 +507,7 @@ export default function HomeScreen() {
               <InfoMessage tone={status === 'error' ? 'error' : 'info'}>
                 {status === 'error'
                   ? translations.entries.loadEntriesError
-                  : translations.periods.noEntriesInPeriod}
+                  : search.query ? translations.filters.noMatches : translations.periods.noEntriesInPeriod}
               </InfoMessage>
             )
           }
@@ -464,7 +548,7 @@ export default function HomeScreen() {
                 accessibilityLabel={
                   translations.entries.openEntry(item.title)
                 }
-                onPress={paged || summary.personalIds.has(item.syncId) || item.sharedScope || item.retained ? () => {
+                onPress={personalOnly || summary.personalIds.has(item.syncId) || item.sharedScope || item.retained ? () => {
                   if (status !== 'ready') {
                     return;
                   }
@@ -476,7 +560,8 @@ export default function HomeScreen() {
             );
           }
         } />
-        {showReturn && visibleEntries.length > 0 && <ChartReturnButton onPress={goUp} />}
+        </View>
+        {showReturn && !search.open && visibleEntries.length > 0 && <ChartReturnButton onPress={goUp} />}
         {!visibleEntries.length && <StartupEmptyLayout onLayout={markStartupLayout} />}
       </SafeAreaView>
 
@@ -541,11 +626,13 @@ const styles = StyleSheet.create({
     marginBottom: 0
   },
   groupSummaryAction: { position: 'absolute', top: 0, left: 0, zIndex: 1 },
-  addButton: {
+  actionAnchor: {
     position: 'absolute',
+    bottom: '11%',
+    transform: [{ translateY: 24 }],
+  },
+  addButton: {
     right: 0,
-    top: '89%',
-    transform: [{ translateY: -24 }],
     width: 48,
     height: 48,
     borderRadius: 24,
@@ -558,7 +645,7 @@ const styles = StyleSheet.create({
   periodButton: {
     flex: 1,
     minWidth: 0,
-    minHeight: 44,
+    minHeight: 38,
     borderWidth: 1,
     borderRadius: 20,
     paddingHorizontal: 10,

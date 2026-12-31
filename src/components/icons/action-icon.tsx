@@ -1,4 +1,10 @@
+import { ACCOUNT_ICON_PATHS } from '@/constants/account-icons';
 import Svg, { Path } from 'react-native-svg';
+
+const up = 'M4.5 20V4m-3 3 3-3 3 3';
+const down = 'M4.5 4v16m-3-3 3 3 3-3';
+const date = 'M10 6h12v14H10zM10 10h12M13 4v4m6-4v4M13 14h.1m3 0h.1m3 0h.1M13 17h.1m3 0h.1';
+const coins = 'M10 6a6 2.5 0 1 0 12 0a6 2.5 0 1 0-12 0M10 6v12a6 2.5 0 0 0 12 0V6M10 10a6 2.5 0 0 0 12 0M10 14a6 2.5 0 0 0 12 0';
 
 const ACTION_ICON_PATHS = {
   dataManagement: 'M3 6a8 3 0 1 0 16 0 8 3 0 1 0-16 0M3 6v12q1 3 9 3M3 12q2 3 9 3M19 6v4M15 14h7l-2-2m2 6h-7l2 2',
@@ -17,6 +23,12 @@ const ACTION_ICON_PATHS = {
   logout: 'M10 3H4v18h6M10 12h11m-5-5 5 5-5 5',
   key: 'M14 13a5.6 5.6 0 1 0-3-3L2 19v3h4v-3h3v-3h2z M17 7h.1',
   check: 'M5 12l4 4L19 6',
+  search: 'M17 10a7 7 0 1 1-14 0 7 7 0 0 1 14 0ZM15 15l6 6',
+  accountFilter: ACCOUNT_ICON_PATHS.card,
+  dateDown: down + date,
+  dateUp: up + date,
+  coinsDown: down + coins,
+  coinsUp: up + coins,
   decline: 'M5 5l14 14M19 5 5 19',
   cancel: 'M19 12H5m6-6-6 6 6 6',
   delete: 'M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 10v7m4-7v7',

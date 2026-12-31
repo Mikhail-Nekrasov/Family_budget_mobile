@@ -15,13 +15,15 @@ import { createMetadataReader, createOverviewReader } from '@/repositories/home-
 import { summaryEntries } from '@/repositories/summary-read';
 import { periodBounds } from '@/utils/entry-period';
 
+import { exactSearch, type EntryOrder } from '@/utils/entry-search';
 import type { EntryQuery } from '@/repositories/entry-repository';
 
 const PAGE = 100;
 type Data = { next?: EntryQuery; entries: Entry[]; accounts: Account[]; categories: Category[]; currency: string };
 const EMPTY: Data = { entries: [], accounts: [], categories: [], currency: 'EUR' };
 
-export function useAnalyticsEntries(type: EntryType | 'SUMMARY', period: EntryPeriod, categoryId?: string, accountIds?: readonly string[], selection?: SummarySelection, overview = false) {
+export function useAnalyticsEntries(type: EntryType | 'SUMMARY', period: EntryPeriod, categoryId?: string, accountIds?: readonly string[], selection?: SummarySelection, overview = false,
+  search = '', order: EntryOrder = 'newest') {
   const { snapshots, includesPersonal, loading: groupLoading, failed: groupFailed, hasSelectedGroups, hasAvailableGroups, hideSourcesButton } = useGroupSummary(selection, true);
   const database = useSQLiteContext();
   const downloadRevision = useBudgetDataRevision();
@@ -29,10 +31,12 @@ export function useAnalyticsEntries(type: EntryType | 'SUMMARY', period: EntryPe
   const [readOverview] = useState(createOverviewReader);
   const personalOnly = snapshots.length === 0;
   const pageAccounts = categoryId && personalOnly ? accountIds : undefined;
-  const queryKey = JSON.stringify([type, period, personalOnly, categoryId, overview, pageAccounts]);
+  const scope = JSON.stringify([type, period, personalOnly, categoryId, overview, pageAccounts]);
+  const sqlSearch = personalOnly ? search : '';
+  const queryKey = JSON.stringify([scope, sqlSearch, order]);
   const depth = useRef({ key: '', size: PAGE });
   const fetching = useRef<Data | null>(null);
-  const [result, setResult] = useState<{ key: string; data: Data | null } | null>(null);
+  const [result, setResult] = useState<{ key: string; scope: string; data: Data | null } | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -45,9 +49,16 @@ export function useAnalyticsEntries(type: EntryType | 'SUMMARY', period: EntryPe
         if (personalOnly && categoryId && type !== 'SUMMARY' && !overview) {
           const selected = pageAccounts?.filter(id => meta.accounts.some(account => account.syncId === id));
           const size = depth.current.key === queryKey ? depth.current.size : PAGE;
-          const query: EntryQuery = { type, ...bounds, categorySyncIds: [categoryId], accountSyncIds: selected, page: { size } };
+          const amountOrder = order === 'largest' || order === 'smallest' ? order : undefined;
+          const sameCurrency = !amountOrder || meta.accounts.every(account =>
+            (selected?.length && !selected.includes(account.syncId)) || account.currencyCode === meta.currency);
+          const query: EntryQuery = {
+            type, ...bounds, categorySyncIds: [categoryId], accountSyncIds: selected,
+            oldest: order === 'oldest', search: sqlSearch, amountOrder: sameCurrency ? amountOrder : undefined,
+            page: sameCurrency && exactSearch(sqlSearch) ? { size } : undefined,
+          };
           const entries = await summaryEntries(database, query, downloadRevision);
-          if (active) setResult({ key: queryKey, data: { ...meta, entries, next: entries.length === size ? query : undefined } });
+          if (active) setResult({ key: queryKey, scope, data: { ...meta, entries, next: query.page && entries.length === size ? query : undefined } });
           return;
         }
         const entries = overview && personalOnly
@@ -56,29 +67,29 @@ export function useAnalyticsEntries(type: EntryType | 'SUMMARY', period: EntryPe
               type: item, ...bounds,
               categorySyncIds: personalOnly && categoryId ? [categoryId] : undefined,
             }, downloadRevision)))).flat();
-        if (active) setResult({ key: queryKey, data: { ...meta, entries } });
+        if (active) setResult({ key: queryKey, scope, data: { ...meta, entries } });
       } catch {
         if (__DEV__) console.warn('Failed to load analytics entries');
-        if (active) setResult({ key: queryKey, data: null });
+        if (active) setResult({ key: queryKey, scope, data: null });
       }
     }
     void load();
     return () => { active = false; };
-  }, [database, type, period, queryKey, downloadRevision, personalOnly, categoryId, overview, pageAccounts, readOverview, readMetadata]);
+  }, [database, type, period, queryKey, scope, sqlSearch, order, downloadRevision, personalOnly, categoryId, overview, pageAccounts, readOverview, readMetadata]);
 
-  const current = result?.key === queryKey ? result : null;
+  const current = result?.scope === scope ? result : null;
   const personal = current?.data ?? EMPTY;
   async function loadMore() {
-    if (!personal.next || fetching.current === personal || groupLoading) return;
+    if (current?.key !== queryKey || !personal.next || fetching.current === personal || groupLoading) return;
     fetching.current = personal;
     try {
-      const { dateTime, syncId } = personal.entries[personal.entries.length - 1];
-      const page = { size: PAGE, after: { dateTime, syncId } };
+      const { dateTime, syncId, amountMinor } = personal.entries[personal.entries.length - 1];
+      const page = { size: PAGE, after: { dateTime, syncId, amountMinor } };
       const more = await summaryEntries(database, { ...personal.next, page }, downloadRevision);
       const entries = personal.entries.concat(more);
       depth.current = { key: queryKey, size: Math.max(PAGE, entries.length) };
       setResult(previous => previous?.data === personal ? {
-        key: queryKey, data: { ...personal, entries, next: more.length === PAGE ? personal.next : undefined },
+        key: queryKey, scope, data: { ...personal, entries, next: more.length === PAGE ? personal.next : undefined },
       } : previous);
     } catch {
       if (__DEV__) console.warn('Failed to load next analytics page');
@@ -95,6 +106,7 @@ export function useAnalyticsEntries(type: EntryType | 'SUMMARY', period: EntryPe
   }, personal.categories), [accountIds, categoryId, includesPersonal, period, personal, snapshots, type]);
   return {
     loadMore,
+    personalOnly,
     data: { ...merged, currency: personal.currency },
     accounts: merged.accounts,
     chartSources: JSON.stringify([includesPersonal, snapshots.map(({ group }) => group?.id)]),

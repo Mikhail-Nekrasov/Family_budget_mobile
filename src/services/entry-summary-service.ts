@@ -16,6 +16,7 @@ export function calculateEntryTotals(
   targetCurrency: string,
   historical: readonly CachedHistoricalRate[],
   current: ExchangeRateSnapshot | null,
+  amounts?: Map<string, number>,
 ) {
   const accountMap = new Map(accounts.map((account) => [account.syncId, account]));
   const byDate = new Map<string, Map<string, CachedHistoricalRate>>();
@@ -68,6 +69,7 @@ export function calculateEntryTotals(
       conversionIncomplete = true;
       continue;
     }
+    amounts?.set(entry.syncId, Number(amount.numerator) / Number(amount.denominator));
     const previous = preciseTotals.get(entry.categorySyncId) ??
       { numerator: 0n, denominator: 1n };
     preciseTotals.set(entry.categorySyncId, addMoneyRatios(previous, amount));
