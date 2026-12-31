@@ -1,4 +1,5 @@
-import { useThemeColors } from '@/hooks/use-theme-colors';
+import { View } from 'react-native';
+import { useHeaderColor, useThemeColors } from '@/hooks/use-theme-colors';
 import { Stack } from 'expo-router';
 
 import { AccountOverviewButton } from '@/components/accounts/account-overview-button';
@@ -12,13 +13,14 @@ export const unstable_settings = {
 export default function AccountsLayout() {
   const { translations } = useLanguage();
   const colors = useThemeColors();
+  const header = useHeaderColor();
 
   return (
     <Stack
       screenOptions={{
         headerTintColor: colors.textPrimary,
         headerStyle: {
-          backgroundColor: colors.background,
+          backgroundColor: header,
         },
       }}
     >
@@ -56,6 +58,9 @@ export default function AccountsLayout() {
         options={{
           title: translations.accounts.accountOverview,
           headerTransparent: true,
+          ...(header === colors.background ? {} : {
+            headerBackground: () => <View style={{ flex: 1, backgroundColor: header }} />,
+          }),
           headerShadowVisible: true,
           headerBackButtonDisplayMode: 'minimal',
         }}

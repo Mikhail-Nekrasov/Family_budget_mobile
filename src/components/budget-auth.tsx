@@ -1,3 +1,4 @@
+import { activateSettings, migrateProfileSettings, releaseSettings } from '@/services/profile-settings';
 import { InfoMessage } from '@/components/info-message';
 import { consentRevoked, observeConsent } from '@/api/apple-consent';
 import { activateAccount, clearAccountProfile, warmAccount } from '@/api/account-profile';
@@ -12,7 +13,7 @@ import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 
 import {
   appleLogin, closeServerSession, confirmRegistration, ensureProfileSession, flushPendingRevocations, lockLocalProfile, logIn, openBudgetSession,
-  checkErasedProfiles, finishErasure, recover, scheduleErasure, profileDatabaseName, readLocalProfile, requestRegistrationCode, verifyRegistrationCode, type AuthUser,
+  knownSettingsProfiles, checkErasedProfiles, finishErasure, recover, scheduleErasure, profileDatabaseName, readLocalProfile, requestRegistrationCode, verifyRegistrationCode, type AuthUser,
 } from '@/api/api-auth';
 import { AccountInput, PasswordField, Strength } from '@/components/password-fields';
 import { ApiError } from '@/api/api-error';
@@ -96,6 +97,7 @@ export function BudgetAuthProvider({ children }: PropsWithChildren) {
     if (!erasing) return;
     let active = true;
     async function purge(name: string) {
+      await releaseSettings();
       await scheduleErasure(name);
       await finishErasure();
       if (active) { setErasing(null); setBoot('ready'); }
@@ -118,6 +120,7 @@ export function BudgetAuthProvider({ children }: PropsWithChildren) {
   const loadProfile = useCallback(async () => {
     try {
       if (Platform.OS !== 'web') await Promise.all([finishErasure(), checkAppleAvailable()]);
+      if (Platform.OS !== 'web') await migrateProfileSettings(knownSettingsProfiles);
       const local = Platform.OS === 'web' ? null : await readLocalProfile();
       if (local && await consentRevoked(local)) {
         await lockLocalProfile();
@@ -129,6 +132,7 @@ export function BudgetAuthProvider({ children }: PropsWithChildren) {
       if (local) {
         const databaseName = await profileDatabaseName(local.user.userId);
         await activateAccount(local.user.userId, databaseName);
+        await activateSettings(databaseName);
         setProfile({ user: local.user, databaseName });
         setNeedsSignIn(local.token === null);
       }
@@ -257,6 +261,7 @@ export function BudgetAuthProvider({ children }: PropsWithChildren) {
         }
         const databaseName = await profileDatabaseName(user.userId);
         await activateAccount(user.userId, databaseName);
+        await activateSettings(databaseName);
         void warmAccount(user.userId);
         setRevoked(false);
         setProfile({ user, databaseName });
@@ -360,6 +365,7 @@ export function BudgetAuthProvider({ children }: PropsWithChildren) {
       if (revision !== generation.current) return;
       generation.current += 1;
       await lockLocalProfile();
+      await releaseSettings();
       setRevoked(appleRevoked);
       clearAccountProfile();
       setProfile(null);

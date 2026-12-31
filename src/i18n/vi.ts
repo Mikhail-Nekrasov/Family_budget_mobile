@@ -580,11 +580,26 @@ export const vi: Messages = {
     now: "Bây giờ"
   },
   settings: {
+    appearance: "Giao diện",
+    appearanceStyle: "Hình nền",
+    appearanceLayout: "Bố cục",
+    chartSectorOrder: "Thứ tự các phần trên biểu đồ",
+    updatedAt: (time: string) => `cập nhật lúc ${time}`,
+    sectorOrder: "Thứ tự các phần biểu đồ",
+    listOrder: "Theo thứ tự danh sách",
+    amountDescending: "Số tiền giảm dần",
+    amountAscending: "Số tiền tăng dần",
+    listTop: "Về đầu danh sách",
+    plainBackground: "Nền đơn sắc",
+    pinHomeChart: "Cố định biểu đồ trên trang chủ",
+    pinAnalyticsChart: "Cố định biểu đồ trong phần phân tích",
     language: "Ngôn ngữ",
     primaryCurrency: "Tiền tệ chính",
     loadPreferencesError: "Không thể tải cài đặt",
     savePreferencesError: "Không thể lưu cài đặt",
     refreshFromServer: "Cập nhật từ máy chủ",
+    languageValue: 'tiếng Việt',
+    patternValue: 'họa tiết',
     languageName: 'Tiếng Việt'
   },
   synchronization: {

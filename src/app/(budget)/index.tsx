@@ -1,3 +1,6 @@
+import { fixedChartSize, searchTop } from '@/utils/display-settings';
+import { useDisplayPreferences } from '@/components/display-preferences';
+import { PinnedPanel } from '@/components/pinned-panel';
 import { InfoMessage } from '@/components/info-message';
 import { useOffline } from '@/hooks/use-offline';
 import { GroupInvitationsButton } from '@/components/groups/group-invitations-button';
@@ -7,7 +10,7 @@ import { useFocusEffect, useIsFocused } from 'expo-router';
 import { AccountForm } from '@/components/accounts/account-form';
 import { useBudgetAuth } from '@/components/budget-auth';
 import { FormScreen } from '@/components/form-screen';
-import { useThemeColors } from '@/hooks/use-theme-colors';
+import { useHeaderColor, useThemeColors } from '@/hooks/use-theme-colors';
 import { CategoryChart, type ChartSegment } from '@/components/category-chart';
 import { EntryForm, type EntryFormProps } from '@/components/entries/entry-form';
 import { EntryCard } from '@/components/entry-card';
@@ -126,9 +129,10 @@ export default function HomeScreen() {
   }, [createVisible, focused, localAccounts.length, status, user]);
 
   const colors = useThemeColors();
+  const header = useHeaderColor();
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
-  const chartSize = dashboardChartSize(width, insets.left, insets.right);
+  const normalSize = dashboardChartSize(width, insets.left, insets.right);
   const palette = { background: colors.background, card: colors.surface, text: colors.textPrimary, muted: colors.textSecondary, line: colors.border, accent: colors.accent, icon: colors.iconBackground };
 
   const periodLabel = formatEntryPeriod(period, locale, translations.periods.periodAllTime);
@@ -302,9 +306,12 @@ export default function HomeScreen() {
     };
   }, [accounts, locale]);
 
-  const { list, onScroll, visible: showReturn, goUp } = useChartReturn<Entry>(JSON.stringify([type, period, accountIds, categoryIds, search.order]), chartSize + 48);
-
+  const { settings: { pinHomeChart: pinned } } = useDisplayPreferences();
   const [viewport, setViewport] = useState(0);
+  const [fieldHeight, setFieldHeight] = useState(58);
+  const chartSize = pinned ? fixedChartSize(normalSize, viewport, insets.bottom, true) : normalSize;
+  const { list, onScroll, visible: showReturn, goUp } = useChartReturn<Entry>(JSON.stringify([type, period, accountIds, categoryIds, search.order, pinned]), pinned ? null : chartSize + 48);
+
   const [chartHeight, setChartHeight] = useState(0);
   const [rowHeight, setRowHeight] = useState(0);
   // Leave half the 8 pt gap above the input visible below the tabs.
@@ -321,6 +328,7 @@ export default function HomeScreen() {
 
   // Align once per opening. The input then scrolls with the other filters.
   useLayoutEffect(() => {
+    if (pinned) { aligned.current = false; return; }
     if (search.open) {
       if (!aligned.current && viewport && anchor && list.current) {
         aligned.current = true;
@@ -330,30 +338,143 @@ export default function HomeScreen() {
       if (aligned.current && !search.dragged) goUp();
       aligned.current = false;
     }
-  }, [anchor, viewport, list, reduceMotion, search.open, search.dragged, goUp]);
+  }, [pinned, anchor, viewport, list, reduceMotion, search.open, search.dragged, goUp]);
 
   function resetSearch() {
     search.reset();
-    if (!search.open) goUp();
+    if (pinned || !search.open) goUp();
   }
 
   function changePeriod(direction: -1 | 1) {
     setPeriod((current) => shiftPeriod(current, direction));
   }
 
+  const dashboardHeader = (
+    <View style={styles.header}>
+      <View onLayout={event => setChartHeight(event.nativeEvent.layout.height)}>
+      <View
+        style={styles.period}
+        onLayout={({ nativeEvent }) => reportHomeChartRowHeight('period', nativeEvent.layout.height)}
+      >
+        <Pressable
+          onPress={() => changePeriod(-1)}
+          accessibilityRole="button"
+          accessibilityLabel={translations.periods.periodPrevious}
+          accessibilityState={{ disabled: !previousAvailable }}
+          disabled={!previousAvailable}
+          style={[styles.arrow, { opacity: previousAvailable ? 1 : 0.3 }]}
+        >
+          <Text style={[styles.arrowText, { color: palette.text }]}>‹</Text>
+        </Pressable>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`${translations.periods.periodTitle}: ${periodLabel}`}
+          hitSlop={{ top: 3, bottom: 3 }}
+          onPress={() => setPeriodVisible(true)}
+          style={({ pressed }) => [
+            styles.periodButton,
+            { backgroundColor: palette.card, borderColor: palette.line, opacity: pressed ? 0.75 : 1 },
+          ]}
+        >
+          <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75} style={[styles.periodText, { color: palette.text }]}>
+            {periodLabel}
+          </Text>
+        </Pressable>
+        <Pressable
+          onPress={() => changePeriod(1)}
+          accessibilityRole="button"
+          accessibilityLabel={translations.periods.periodNext}
+          accessibilityState={{ disabled: !nextAvailable }}
+          disabled={!nextAvailable}
+          style={[styles.arrow, { opacity: nextAvailable ? 1 : 0.3 }]}
+        >
+          <Text style={[styles.arrowText, { color: palette.text }]}>›</Text>
+        </Pressable>
+      </View>
+      <View style={[styles.chartPanel, { height: chartSize }]}>
+        <View style={styles.groupSummaryAction}><GroupSummaryButton hasSelectedGroups={hasSelectedGroups} disabled={!hasAvailableGroups} hidden={hideSourcesButton} /></View>
+        <CategoryChart
+          selectionKey={queryKey}
+          size={chartSize}
+          available={status === 'ready' && !groupLoading && !conversionIncomplete}
+          loading={status === 'loading' || groupLoading || converting}
+          totalAmountMinor={totalMinor}
+          segments={segments}
+          label={type === 'EXPENSE' ? translations.entries.totalExpenses : translations.entries.totalIncome}
+          currencyCode={chartCurrencyCode}
+          textColor={palette.text}
+          mutedColor={palette.muted}
+          trackColor={palette.line}
+        />
+
+        <View style={[styles.actionAnchor, { left: 0 }]}>
+          <EntryTools search={search} vertical />
+        </View>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={
+            type === 'EXPENSE'
+              ? translations.entries.addExpense
+              : translations.entries.addIncome
+          }
+          onPress={() => {
+            setEditingEntry(null);
+            setInitialEntryDate(initialEntryDateForPeriod(period));
+            setCreateVisible(true);
+          }}
+          style={[
+            styles.actionAnchor,
+            styles.addButton,
+            { backgroundColor: palette.accent },
+          ]}
+        >
+          <Text
+            style={[
+              styles.addText,
+              { color: palette.background },
+            ]}
+          >
+            ＋
+          </Text>
+        </Pressable>
+      </View>
+      </View>
+      <SearchCollapse open={search.open}>
+      <HomeFilters
+        onFilterHeight={setRowHeight}
+        searchField={pinned
+          ? (search.open ? <View style={{ height: fieldHeight }} /> : null)
+          : <EntrySearchField search={search} />}
+        searchLabels={search.labels}
+        resetSearch={search.active ? resetSearch : undefined}
+        accountIds={summary.accountIds} categoryIds={summary.categoryIds}
+        onAccountsChange={setAccountIds} onCategoriesChange={setCategoryIds}
+        accountOptions={accounts.filter((account) => account.filterAvailable !== false).map(accountFilterOption)}
+        categoryOptions={categories.map((category) => ({
+          id: category.syncId,
+          iconKey: category.iconKey, iconColor: category.iconColor,
+          name: getCategoryName(category, language),
+        }))}
+        palette={palette} />
+      </SearchCollapse>
+      {groupFailed && <InfoMessage tone={offline ? 'info' : 'error'}>{translations.groups.summaryUnavailable}</InfoMessage>}
+    </View>
+  );
+
   return (
     <ScreenBackground>
       <SafeAreaView
         edges={['top', 'left', 'right']}
-        style={styles.screen}
+        style={{ backgroundColor: header }}
       >
         <View
-          style={styles.tabs}
+          style={[styles.tabs, { borderBottomColor: colors.border }]}
           onLayout={({ nativeEvent }) => reportHomeChartRowHeight('tabs', nativeEvent.layout.height)}
         >
           <MenuButton />
 
           <ScreenTabs<EntryType>
+            style={{ borderBottomColor: 'transparent' }}
             options={[
               {
                 value: 'EXPENSE',
@@ -372,9 +493,18 @@ export default function HomeScreen() {
           />
           <View style={{ width: 48 }}>{inboxCount > 0 && <GroupInvitationsButton />}</View>
         </View>
-
+      </SafeAreaView>
+      <SafeAreaView edges={['left', 'right']} style={styles.screen}>
         <View style={styles.screen} onLayout={event => setViewport(event.nativeEvent.layout.height)}>
+        {pinned && (
+          <PinnedPanel>
+            <View style={{ paddingHorizontal: styles.content.paddingHorizontal, paddingBottom: styles.content.gap }}>
+              {dashboardHeader}
+            </View>
+          </PinnedPanel>
+        )}
         <FlatList
+          style={pinned ? styles.screen : undefined}
           ref={list}
           onScrollBeginDrag={search.collapse}
           keyboardShouldPersistTaps="handled"
@@ -391,117 +521,11 @@ export default function HomeScreen() {
           onEndReachedThreshold={0.5}
           keyExtractor={(entry) => entry.syncId}
           contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + 72 },
-            (search.open || search.dragged) && {
+            !pinned && (search.open || search.dragged) && {
               minHeight: viewport + anchor,
               paddingBottom: Math.max(insets.bottom + 72, keyboardHeight + 12),
             }]}
-          ListHeaderComponent={<View style={styles.header}>
-            <View onLayout={event => setChartHeight(event.nativeEvent.layout.height)}>
-            <View
-              style={styles.period}
-              onLayout={({ nativeEvent }) => reportHomeChartRowHeight('period', nativeEvent.layout.height)}
-            >
-              <Pressable
-                onPress={() => changePeriod(-1)}
-                accessibilityRole="button"
-                accessibilityLabel={translations.periods.periodPrevious}
-                accessibilityState={{ disabled: !previousAvailable }}
-                disabled={!previousAvailable}
-                style={[styles.arrow, { opacity: previousAvailable ? 1 : 0.3 }]}
-              >
-                <Text style={[styles.arrowText, { color: palette.text }]}>‹</Text>
-              </Pressable>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={`${translations.periods.periodTitle}: ${periodLabel}`}
-                hitSlop={{ top: 3, bottom: 3 }}
-                onPress={() => setPeriodVisible(true)}
-                style={({ pressed }) => [
-                  styles.periodButton,
-                  { backgroundColor: palette.card, borderColor: palette.line, opacity: pressed ? 0.75 : 1 },
-                ]}
-              >
-                <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75} style={[styles.periodText, { color: palette.text }]}>
-                  {periodLabel}
-                </Text>
-              </Pressable>
-              <Pressable
-                onPress={() => changePeriod(1)}
-                accessibilityRole="button"
-                accessibilityLabel={translations.periods.periodNext}
-                accessibilityState={{ disabled: !nextAvailable }}
-                disabled={!nextAvailable}
-                style={[styles.arrow, { opacity: nextAvailable ? 1 : 0.3 }]}
-              >
-                <Text style={[styles.arrowText, { color: palette.text }]}>›</Text>
-              </Pressable>
-            </View>
-            <View style={[styles.chartPanel, { height: chartSize }]}>
-              <View style={styles.groupSummaryAction}><GroupSummaryButton hasSelectedGroups={hasSelectedGroups} disabled={!hasAvailableGroups} hidden={hideSourcesButton} /></View>
-              <CategoryChart
-                selectionKey={queryKey}
-                size={chartSize}
-                available={status === 'ready' && !groupLoading && !conversionIncomplete}
-                loading={status === 'loading' || groupLoading || converting}
-                totalAmountMinor={totalMinor}
-                segments={segments}
-                label={type === 'EXPENSE' ? translations.entries.totalExpenses : translations.entries.totalIncome}
-                currencyCode={chartCurrencyCode}
-                textColor={palette.text}
-                mutedColor={palette.muted}
-                trackColor={palette.line}
-              />
-
-              <View style={[styles.actionAnchor, { left: 0 }]}>
-                <EntryTools search={search} vertical />
-              </View>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={
-                  type === 'EXPENSE'
-                    ? translations.entries.addExpense
-                    : translations.entries.addIncome
-                }
-                onPress={() => {
-                  setEditingEntry(null);
-                  setInitialEntryDate(initialEntryDateForPeriod(period));
-                  setCreateVisible(true);
-                }}
-                style={[
-                  styles.actionAnchor,
-                  styles.addButton,
-                  { backgroundColor: palette.accent },
-                ]}
-              >
-                <Text
-                  style={[
-                    styles.addText,
-                    { color: palette.background },
-                  ]}
-                >
-                  ＋
-                </Text>
-              </Pressable>
-            </View>
-            </View>
-            <SearchCollapse open={search.open}>
-            <HomeFilters
-              onFilterHeight={setRowHeight}
-              searchField={<EntrySearchField search={search} />}
-              searchLabels={search.labels}
-              resetSearch={search.active ? resetSearch : undefined}
-              accountIds={summary.accountIds} categoryIds={summary.categoryIds}
-              onAccountsChange={setAccountIds} onCategoriesChange={setCategoryIds}
-              accountOptions={accounts.filter((account) => account.filterAvailable !== false).map(accountFilterOption)}
-              categoryOptions={categories.map((category) => ({
-                id: category.syncId,
-                iconKey: category.iconKey, iconColor: category.iconColor,
-                name: getCategoryName(category, language),
-              }))}
-              palette={palette} />
-            </SearchCollapse>
-            {groupFailed && <InfoMessage tone={offline ? 'info' : 'error'}>{translations.groups.summaryUnavailable}</InfoMessage>}
-          </View>}
+          ListHeaderComponent={pinned ? undefined : dashboardHeader}
           ListEmptyComponent={
             status === 'loading' ? undefined : (
               <InfoMessage tone={status === 'error' ? 'error' : 'info'}>
@@ -560,8 +584,16 @@ export default function HomeScreen() {
             );
           }
         } />
+        {pinned && search.open && (
+          <View onLayout={event => setFieldHeight(event.nativeEvent.layout.height)}
+            style={{ position: 'absolute', left: styles.content.paddingHorizontal, right: styles.content.paddingHorizontal,
+              top: searchTop(chartHeight + rowHeight, viewport, keyboardHeight, fieldHeight), zIndex: 2 }}>
+            <EntrySearchField search={search} />
+          </View>
+        )}
         </View>
-        {showReturn && !search.open && visibleEntries.length > 0 && <ChartReturnButton onPress={goUp} />}
+        {showReturn && (pinned ? !keyboardHeight : !search.open) && visibleEntries.length > 0 &&
+          <ChartReturnButton pinned={pinned} onPress={goUp} />}
         {!visibleEntries.length && <StartupEmptyLayout onLayout={markStartupLayout} />}
       </SafeAreaView>
 
@@ -611,6 +643,7 @@ export default function HomeScreen() {
 const styles = StyleSheet.create({
   screen: { flex: 1 },
   tabs: {
+    borderBottomWidth: StyleSheet.hairlineWidth,
     flexDirection: 'row',
     alignItems: 'center',
     paddingHorizontal: 8,
@@ -640,7 +673,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   addText: { fontSize: 30, lineHeight: 36 },
-  header: { paddingBottom: 12 },
+  header: { paddingBottom: 2 },
   period: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 0 },
   periodButton: {
     flex: 1,

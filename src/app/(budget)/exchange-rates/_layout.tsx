@@ -1,4 +1,4 @@
-import { useThemeColors } from '@/hooks/use-theme-colors';
+import { useHeaderColor, useThemeColors } from '@/hooks/use-theme-colors';
 import { Stack } from 'expo-router';
 import { } from 'react-native';
 
@@ -12,13 +12,14 @@ export const unstable_settings = {
 export default function ExchangeRatesLayout() {
   const { translations } = useLanguage();
   const colors = useThemeColors();
+  const header = useHeaderColor();
 
   return (
     <Stack
       screenOptions={{
         headerTintColor: colors.textPrimary,
         headerStyle: {
-          backgroundColor: colors.background,
+          backgroundColor: header,
         },
       }}
     >

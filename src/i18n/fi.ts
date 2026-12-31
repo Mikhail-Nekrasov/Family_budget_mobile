@@ -580,11 +580,26 @@ export const fi: Messages = {
     now: 'Nyt'
   },
   settings: {
+    appearance: "Ulkoasu",
+    appearanceStyle: "Tausta",
+    appearanceLayout: "Asettelu",
+    chartSectorOrder: "Kaavioiden sektoreiden järjestys",
+    updatedAt: (time: string) => `päivitetty klo ${time}`,
+    sectorOrder: "Sektoreiden järjestys",
+    listOrder: "Listan järjestys",
+    amountDescending: "Suurimmasta summasta pienimpään",
+    amountAscending: "Pienimmästä summasta suurimpaan",
+    listTop: "Listan alkuun",
+    plainBackground: "Yksivärinen tausta",
+    pinHomeChart: "Kiinnitä kaavio etusivulla",
+    pinAnalyticsChart: "Kiinnitä kaavio analytiikassa",
     language: 'Kieli',
     primaryCurrency: 'Päävaluutta',
     loadPreferencesError: 'Asetuksia ei voitu ladata',
     savePreferencesError: 'Asetuksia ei voitu tallentaa',
     refreshFromServer: 'Päivitä tiedot palvelimelta',
+    languageValue: 'suomi',
+    patternValue: 'kuvio',
     languageName: 'Suomi'
   },
   synchronization: {

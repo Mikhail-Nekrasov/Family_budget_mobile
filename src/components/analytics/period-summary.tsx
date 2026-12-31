@@ -1,3 +1,5 @@
+import { useDisplayPreferences } from '@/components/display-preferences';
+import { markerFraction, orderSectors, sectorHit } from '@/utils/sector-geometry';
 import { summaryLayout } from '@/utils/summary-layout';
 import { useDelayedLoading } from '@/hooks/use-delayed-loading';
 import { useThemeColors } from '@/hooks/use-theme-colors';
@@ -46,7 +48,13 @@ export function PeriodSummary({ renderFilters, availableHeight, filtered, size, 
   const { compact, gap } = summaryLayout(size, availableHeight, detailsHeight, filtered, over);
   const ratio = available && income > 0 ? expenses / income : null;
   const splitRing = available && expenses > 0 && expenses < income;
-  const sectors = available ? summarySectors(income, expenses) : [];
+  const { settings } = useDisplayPreferences();
+  const source = available ? summarySectors(income, expenses) : [];
+  // Only expenses and savings share an angular scale. Concentric rings stay separate.
+  const sectors = splitRing && settings.sectorOrder !== 'listOrder'
+    ? orderSectors([...source].reverse(), settings.sectorOrder, item => item.fraction)
+      .map((item, index, ordered) => ({ ...item, start: index === 0 ? 0 : ordered[0].fraction }))
+    : source;
   const incomeOnly = available && income > 0 && expenses === 0;
   const percent = new Intl.NumberFormat(locale, { style: 'percent', maximumFractionDigits: 1 });
   const amount = (value: number | null) => value === null ? '—' : formatMoney(value, currency, locale);
@@ -98,8 +106,10 @@ export function PeriodSummary({ renderFilters, availableHeight, filtered, size, 
           {sectors.length === 0 && (
             <Circle cx={100} cy={100} r={SUMMARY_OUTER_RADIUS} strokeWidth={SUMMARY_RING_WIDTH} stroke={colors.border} fill="none" />
           )}
-          {visibleSectors.map((sector) => {
+          {[...visibleSectors].sort((a, b) => Number(a.fraction < markerFraction(a.radius, size))
+            - Number(b.fraction < markerFraction(b.radius, size))).map((sector) => {
             const length = 2 * Math.PI * sector.radius;
+            const span = Math.max(sector.fraction, markerFraction(sector.radius, size));
             const dimmed = activeSelection !== null && sector.id !== activeSelection;
 
             return (
@@ -111,8 +121,8 @@ export function PeriodSummary({ renderFilters, availableHeight, filtered, size, 
                 strokeWidth={summarySectorWidth(sector.id)}
                 stroke={rows.find((row) => row.kind === sector.id)?.color}
                 strokeOpacity={dimmed ? 0.35 : 1}
-                strokeDasharray={sector.fraction < 1 ? [length * sector.fraction, length] : undefined}
-                strokeDashoffset={-length * sector.start}
+                strokeDasharray={sector.fraction < 1 ? [length * span, length * (1 - span)] : undefined}
+                strokeDashoffset={-length * (sector.start - (span - sector.fraction) / 2)}
                 rotation={-90}
                 originX={100}
                 originY={100}
@@ -136,7 +146,9 @@ export function PeriodSummary({ renderFilters, availableHeight, filtered, size, 
             onPress={({ nativeEvent }) => {
               const x = nativeEvent.locationX * 200 / size - 100;
               const y = nativeEvent.locationY * 200 / size - 100;
-              const hit = summarySelectionAt(x, y, visibleSectors);
+              const hit = sectorHit(visibleSectors.map(sector => ({
+                ...sector, width: summarySectorWidth(sector.id),
+              })), x, y, size, activeSelection) ?? summarySelectionAt(x, y, visibleSectors);
               if (hit) {
                 if (incomeOnly) {
                   select(activeSelection === 'income' ? null : 'income');

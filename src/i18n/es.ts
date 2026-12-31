@@ -580,11 +580,26 @@ export const es: Messages = {
     now: "Ahora"
   },
   settings: {
+    appearance: "Apariencia",
+    appearanceStyle: "Fondo",
+    appearanceLayout: "Distribución",
+    chartSectorOrder: "Orden de los sectores en los gráficos",
+    updatedAt: (time: string) => `actualizado a las ${time}`,
+    sectorOrder: "Orden de los sectores",
+    listOrder: "Orden de la lista",
+    amountDescending: "De mayor a menor importe",
+    amountAscending: "De menor a mayor importe",
+    listTop: "Inicio de la lista",
+    plainBackground: "Fondo liso",
+    pinHomeChart: "Fijar el gráfico en Inicio",
+    pinAnalyticsChart: "Fijar el gráfico en Análisis",
     language: "Idioma",
     primaryCurrency: "Moneda principal",
     loadPreferencesError: "No se pudieron cargar los ajustes",
     savePreferencesError: "No se pudieron guardar los ajustes",
     refreshFromServer: 'Actualizar desde el servidor',
+    languageValue: 'español',
+    patternValue: 'dibujo',
     languageName: 'Español'
   },
   synchronization: {

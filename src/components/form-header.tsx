@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { ThemedGlassView } from '@/components/themed-glass-view';
-import { useThemeColors } from '@/hooks/use-theme-colors';
+import { useHeaderColor, useThemeColors } from '@/hooks/use-theme-colors';
 import { BlurView } from 'expo-blur';
 import { isGlassEffectAPIAvailable, isLiquidGlassAvailable } from 'expo-glass-effect';
 import { Pressable, StyleSheet, Text, View, useColorScheme } from 'react-native';
@@ -35,10 +35,11 @@ export function FormBackButton({ onBack, disabled = false }: { onBack: () => voi
 export function FormHeader({ title, onBack, disabled, right }: {
   title: string; onBack: () => void; disabled: boolean; right?: ReactNode;
 }) {
+  const header = useHeaderColor();
   const colors = useThemeColors();
   const color = colors.textPrimary;
   return (
-    <SafeAreaView edges={['top']} style={{ backgroundColor: colors.background }}>
+    <SafeAreaView edges={['top']} style={{ backgroundColor: header }}>
       <View style={[styles.header, { borderBottomColor: colors.border }]}>
       <FormBackButton onBack={onBack} disabled={disabled} />
       <Text accessibilityRole="header" style={[styles.title, { color }]}>{title}</Text>

@@ -1,3 +1,4 @@
+import { onDisplayUpload, planDisplay } from '@/services/profile-settings';
 import { showAlert } from '@/components/show-alert';
 import { flushMailLanguage } from '@/api/mail-language';
 import { refreshAccount } from '@/api/account-profile';
@@ -31,7 +32,7 @@ export function AutomaticBudgetUpload({ children }: PropsWithChildren) {
   const syncMessages = useRef(translations.synchronization.refreshMessages);
   useEffect(() => { syncMessages.current = translations.synchronization.refreshMessages; }, [translations.synchronization.refreshMessages]);
   const notified = useRef(new Set<string>());
-  const { user, needsSignIn, withBudgetSession } = useBudgetAuth();
+  const { user, databaseName, needsSignIn, withBudgetSession } = useBudgetAuth();
   const userId = user?.userId;
   const wakeSync = useRef<(() => void) | null>(null);
   const refresh = useCallback(() => wakeSync.current?.(), []);
@@ -131,7 +132,8 @@ export function AutomaticBudgetUpload({ children }: PropsWithChildren) {
         }
         if (connected()) {
           stage = 'preferences';
-          if (await syncBudgetPreferences(database, headers) && active) {
+          if (await syncBudgetPreferences(database, headers,
+            databaseName ? remote => planDisplay(databaseName, remote) : undefined) && active) {
             setDownloadRevision((value) => value + 1);
           }
           try {
@@ -272,6 +274,7 @@ export function AutomaticBudgetUpload({ children }: PropsWithChildren) {
     };
 
     const unsubscribe = subscribeToBudgetMutations(database, scheduler.wake);
+    const unsubscribeDisplay = onDisplayUpload(scheduler.wake);
     wakeSync.current = () => {
       if (rejectedWithoutComparison) {
         rejectedWithoutComparison = false;
@@ -290,9 +293,10 @@ export function AutomaticBudgetUpload({ children }: PropsWithChildren) {
       resolveSelection.current = null;
       unsubscribe();
       app.remove();
+      unsubscribeDisplay();
       unsubscribeNetwork();
     };
-  }, [database, needsSignIn, userId, withBudgetSession]);
+  }, [database, databaseName, needsSignIn, userId, withBudgetSession]);
 
   const conflicts = !needsSignIn && pending && pending.userId === userId ? pending.conflicts : NO_CONFLICTS;
   useEffect(() => {

@@ -1,3 +1,4 @@
+import { observeSettings, saveProfileLanguage } from '@/services/profile-settings';
 import { setRequestLanguage } from '@/api/api-client';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { getLocales } from 'expo-localization';
@@ -32,7 +33,7 @@ export function LanguageProvider({ children }: PropsWithChildren) {
       setRequestLanguage(code);
       update(code);
     }
-    void AsyncStorage.getItem(LANGUAGE_STORAGE_KEY).catch(() => null).then(saved => {
+    function applyLanguage(saved: string | null) {
       if (!active) return;
       languageLoaded = true;
       if (saved && supported.includes(saved as Language)) {
@@ -40,14 +41,18 @@ export function LanguageProvider({ children }: PropsWithChildren) {
         setRequestLanguage(saved);
         update(saved as Language);
       } else {
+        automatic.current = true;
         applyDeviceLanguage();
       }
-    });
+    }
+    void AsyncStorage.getItem(LANGUAGE_STORAGE_KEY).catch(() => null).then(applyLanguage);
+    const unsubscribe = observeSettings(value => applyLanguage(value.language));
     const subscription = AppState.addEventListener('change', state => {
       if (state === 'active' && languageLoaded) applyDeviceLanguage();
     });
     return () => {
       active = false;
+      unsubscribe();
       subscription.remove();
     };
   }, []);
@@ -56,7 +61,7 @@ export function LanguageProvider({ children }: PropsWithChildren) {
     automatic.current = false;
     setRequestLanguage(code);
     update(code);
-    void AsyncStorage.setItem(LANGUAGE_STORAGE_KEY, code).catch(() => {
+    void saveProfileLanguage(code).catch(() => {
       if (__DEV__) console.warn('Failed to save language setting');
     });
   }

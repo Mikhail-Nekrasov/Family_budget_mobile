@@ -1,3 +1,4 @@
+import type { planDisplay } from '@/services/profile-settings';
 import type { SQLiteDatabase } from 'expo-sqlite';
 
 import { apiRequest } from '@/api/api-client';
@@ -7,7 +8,8 @@ import { DEFAULT_CATEGORIES, type DefaultCategoryKey } from '@/constants/default
 
 type Value = string | boolean | null | string[];
 type Settings = Record<string, Value>;
-type Snapshot = { revision: string; settings: Settings };
+type Snapshot = { revision: string; settings: Settings; displaySupported?: boolean };
+type DisplayPlan = (remote: Settings) => ReturnType<typeof planDisplay>;
 type State = { remote: Settings | null; conflicts: PreferenceConflict[] };
 type Local = {
   settings: Settings;
@@ -161,7 +163,7 @@ async function readDirty(db: SQLiteDatabase) {
   )).map(({ key, token }) => [key, token]));
 }
 
-async function reconcileOnce(db: SQLiteDatabase, headers: Record<string, string>) {
+async function reconcileOnce(db: SQLiteDatabase, headers: Record<string, string>, prepareDisplay?: DisplayPlan) {
   const incoming = await fetchSnapshot(headers);
   let plan!: { state: State; local: Local; dirty: Map<string, string> };
   await db.withExclusiveTransactionAsync(async (transaction) => {
@@ -182,7 +184,8 @@ async function reconcileOnce(db: SQLiteDatabase, headers: Record<string, string>
   });
 
   const { local, state, dirty } = plan;
-  const patch: Settings = {};
+  const display = incoming.displaySupported === true ? await prepareDisplay?.(incoming.settings) : undefined;
+  const patch: Settings = { ...display?.patch };
   const conflicts: PreferenceConflict[] = [];
   const base = state.remote ?? {};
   for (const [key, value] of Object.entries(local.settings)) {
@@ -216,6 +219,7 @@ async function reconcileOnce(db: SQLiteDatabase, headers: Record<string, string>
 
   const confirmed = Object.keys(patch).length
     ? await fetchSnapshot(headers, { revision: incoming.revision, settings: patch }) : incoming;
+  await display?.confirm(confirmed.settings);
   let changed = false;
   await db.withExclusiveTransactionAsync(async (transaction) => {
     const latest = await readState(transaction);
@@ -264,12 +268,12 @@ async function reconcileOnce(db: SQLiteDatabase, headers: Record<string, string>
   return changed;
 }
 
-export async function syncBudgetPreferences(db: SQLiteDatabase, headers: Record<string, string>) {
+export async function syncBudgetPreferences(db: SQLiteDatabase, headers: Record<string, string>, prepareDisplay?: DisplayPlan) {
   try {
-    return await reconcileOnce(db, headers);
+    return await reconcileOnce(db, headers, prepareDisplay);
   } catch (error) {
     if (!(error instanceof ApiError) || error.status !== 409) throw error;
-    return reconcileOnce(db, headers);
+    return reconcileOnce(db, headers, prepareDisplay);
   }
 }
 

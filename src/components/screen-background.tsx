@@ -1,3 +1,4 @@
+import { useDisplayPreferences } from '@/components/display-preferences';
 import { useThemeColors } from '@/hooks/use-theme-colors';
 import type { PropsWithChildren } from 'react';
 import {
@@ -10,6 +11,7 @@ import {
 export function ScreenBackground({
   children,
 }: PropsWithChildren) {
+  const { settings: { plainBackground } } = useDisplayPreferences();
   const dark = useColorScheme() === 'dark';
   const colors = useThemeColors();
 
@@ -22,7 +24,7 @@ export function ScreenBackground({
         },
       ]}
     >
-      <Image
+      {!plainBackground && <Image
         source={
           dark
             ? require('../../assets/images/bears-background-dark.png')
@@ -32,7 +34,7 @@ export function ScreenBackground({
         resizeMode="cover"
         accessible={false}
         pointerEvents="none"
-      />
+      />}
 
       {children}
     </View>

@@ -1,3 +1,6 @@
+import { fixedChartSize } from '@/utils/display-settings';
+import { useDisplayPreferences } from '@/components/display-preferences';
+import { PinnedPanel } from '@/components/pinned-panel';
 import { InfoMessage } from '@/components/info-message';
 import { StartupEmptyLayout, useStartupScreenLayout } from '@/components/startup-layout';
 import { MenuButton } from '@/components/menu-button';
@@ -5,7 +8,7 @@ import { useOffline } from '@/hooks/use-offline';
 import { FormScreen } from '@/components/form-screen';
 import { GroupSummarySources } from '@/components/groups/group-summary-sources';
 import type { SummarySelection } from '@/services/summary-selection';
-import { useThemeColors } from '@/hooks/use-theme-colors';
+import { useHeaderColor, useThemeColors } from '@/hooks/use-theme-colors';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useMemo, useState } from 'react';
 import { FlatList, Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
@@ -42,10 +45,11 @@ export default function AnalyticsRoute() {
   const groupId = typeof fromGroup === 'string' && /^[1-9]\d*$/.test(fromGroup) ? Number(fromGroup) : undefined;
   const initialGroup = Number.isSafeInteger(groupId) ? groupId : undefined;
   const { translations } = useLanguage();
+  const header = useHeaderColor();
   const colors = useThemeColors();
   return (
     <View style={styles.screen}>
-      <SafeAreaView edges={['top', 'left', 'right']} style={{ backgroundColor: colors.background }}>
+      <SafeAreaView edges={['top', 'left', 'right']} style={{ backgroundColor: header }}>
         <View style={[styles.topBar, { borderBottomColor: colors.border }]}>
           <MenuButton />
           <Text accessibilityRole="header" style={[styles.screenTitle, { color: colors.textPrimary }]}>
@@ -68,7 +72,7 @@ function AnalyticsScreen({ initialGroup }: { initialGroup?: number }) {
   const colors = useThemeColors();
   const { width } = useWindowDimensions();
   const insets = useSafeAreaInsets();
-  const chartSize = analyticsChartSize(width, insets.left, insets.right);
+  const normalSize = analyticsChartSize(width, insets.left, insets.right);
   const [accountIds, setAccountIds] = useState<string[]>([]);
   const [type, setType] = useState<EntryType | 'SUMMARY'>(initialGroup === undefined ? 'EXPENSE' : 'SUMMARY');
   const [kind, setKind] = useState<QuickPeriod>('month');
@@ -132,11 +136,14 @@ function AnalyticsScreen({ initialGroup }: { initialGroup?: number }) {
     );
   }
 
-  const { list, onScroll, visible: showReturn, goUp } = useChartReturn<(typeof rows)[number]>(JSON.stringify([type, period, accountIds, selection]), chartSize + 48);
-
-  const [viewport, setViewport] = useState(0);
-  const [panelTop, setPanelTop] = useState(0);
   const summary = type === 'SUMMARY';
+  const { settings } = useDisplayPreferences();
+  const pinned = settings.pinAnalyticsChart && !summary;
+  const [viewport, setViewport] = useState(0);
+  const chartSize = pinned ? fixedChartSize(normalSize, viewport, insets.bottom, false) : normalSize;
+  const { list, onScroll, visible: showReturn, goUp } = useChartReturn<(typeof rows)[number]>(JSON.stringify([type, period, accountIds, selection, pinned]), pinned ? null : chartSize + 48);
+
+  const [panelTop, setPanelTop] = useState(0);
   const [contentHeight, setContentHeight] = useState(0);
   const [errorHeight, setErrorHeight] = useState(0);
   const bottom = insets.bottom + (summary ? 8 : 72);
@@ -166,6 +173,84 @@ function AnalyticsScreen({ initialGroup }: { initialGroup?: number }) {
     />
   );
   const markReady = useStartupScreenLayout('analytics', !loading);
+  const dashboardHeader = (
+    <View style={styles.header}>
+      <View accessibilityRole="tablist" style={styles.modes}>
+        {modes.map(({ value, label }) => {
+          const selected = value === 'range' ? customPeriod !== null : period.kind === value;
+          return (
+            <Pressable
+              key={value}
+              accessibilityRole="tab"
+              accessibilityState={{ selected }}
+              onPress={() => {
+                if (value === 'range') setRangeVisible(true);
+                else {
+                  setKind(value);
+                  setCustomPeriod(null);
+                }
+              }}
+              style={[styles.mode, { borderColor: selected ? palette.accent : palette.line, backgroundColor: selected ? palette.tint : palette.card }]}
+            >
+              <Text style={[styles.modeText, { color: selected ? palette.accent : palette.text }]}>{label}</Text>
+            </Pressable>
+          );
+        })}
+      </View>
+      <View style={styles.period}>
+        {!customPeriod && arrow(-1)}
+        {customPeriod ? (
+          <Pressable accessibilityRole="button" onPress={() => setRangeVisible(true)} style={styles.date}>
+            <Text style={[styles.dateText, { color: palette.accent }]}>{dateLabel}</Text>
+          </Pressable>
+        ) : (
+          <Text style={[styles.date, styles.dateText, { color: palette.text }]}>{dateLabel}</Text>
+        )}
+        {!customPeriod && arrow(1)}
+      </View>
+      <View style={styles.chartPanel} onLayout={event => setPanelTop(event.nativeEvent.layout.y)}>
+        {type === 'SUMMARY' ? (
+          <PeriodSummary
+            renderFilters={renderFilters}
+            availableHeight={viewport - bottom - styles.content.paddingTop - panelTop
+              - (groupFailed && !failed ? errorHeight : 0)}
+            filtered={data.accountIds.length > 0}
+            key={chartKey}
+            size={chartSize}
+            currency={data.currency}
+            income={!loading && !failed && byType && !byType.income.conversionIncomplete ? byType.income.totalMinor : null}
+            expenses={!loading && !failed && byType && !byType.expenses.conversionIncomplete ? byType.expenses.totalMinor : null}
+            loading={loading || converting}
+            failed={failed}
+          />
+        ) : (
+          <View style={styles.chart}>
+            <CategoryChart
+              selectionKey={chartKey}
+              segments={segments}
+              totalAmountMinor={totalMinor}
+              label={type === 'EXPENSE' ? translations.entries.expenses : translations.entries.income}
+              currencyCode={data.currency}
+              textColor={palette.text}
+              mutedColor={palette.muted}
+              trackColor={palette.line}
+              size={chartSize}
+              available={available}
+              loading={loading || converting}
+            />
+          </View>
+        )}
+        {type !== 'SUMMARY' && renderFilters(false)}
+        {groupFailed && !failed && <InfoMessage onLayout={event => setErrorHeight(event.nativeEvent.layout.height)}
+          tone={offline ? 'info' : 'error'}>{translations.groups.summaryUnavailable}</InfoMessage>}
+        <View style={styles.groupSummaryAction}>
+          <GroupSummaryButton hasSelectedGroups={hasSelectedGroups} disabled={!hasAvailableGroups} hidden={hideSourcesButton}
+            onOpenSources={selection ? () => setSourcesVisible(true) : undefined} />
+        </View>
+      </View>
+    </View>
+  );
+
   return (
     <ScreenBackground>
       <StartupEmptyLayout onLayout={markReady} />
@@ -183,9 +268,14 @@ function AnalyticsScreen({ initialGroup }: { initialGroup?: number }) {
             singleLine
           />
         </View>
+        <View style={styles.screen} onLayout={event => setViewport(event.nativeEvent.layout.height)}>
+        {pinned && (
+          <PinnedPanel>
+            <View style={[styles.content, { paddingBottom: styles.content.gap }]}>{dashboardHeader}</View>
+          </PinnedPanel>
+        )}
         <FlatList
           ref={list}
-          onLayout={event => setViewport(event.nativeEvent.layout.height)}
           onScroll={onScroll}
           scrollEventThrottle={32}
           style={styles.screen}
@@ -197,84 +287,8 @@ function AnalyticsScreen({ initialGroup }: { initialGroup?: number }) {
           showsVerticalScrollIndicator={false}
           automaticallyAdjustsScrollIndicatorInsets={false}
           contentInsetAdjustmentBehavior="never"
-          contentContainerStyle={[styles.content, { paddingBottom: bottom }]}
-          ListHeaderComponent={
-            <View style={styles.header}>
-              <View accessibilityRole="tablist" style={styles.modes}>
-                {modes.map(({ value, label }) => {
-                  const selected = value === 'range' ? customPeriod !== null : period.kind === value;
-                  return (
-                    <Pressable
-                      key={value}
-                      accessibilityRole="tab"
-                      accessibilityState={{ selected }}
-                      onPress={() => {
-                        if (value === 'range') setRangeVisible(true);
-                        else {
-                          setKind(value);
-                          setCustomPeriod(null);
-                        }
-                      }}
-                      style={[styles.mode, { borderColor: selected ? palette.accent : palette.line, backgroundColor: selected ? palette.tint : palette.card }]}
-                    >
-                      <Text style={[styles.modeText, { color: selected ? palette.accent : palette.text }]}>{label}</Text>
-                    </Pressable>
-                  );
-                })}
-              </View>
-              <View style={styles.period}>
-                {!customPeriod && arrow(-1)}
-                {customPeriod ? (
-                  <Pressable accessibilityRole="button" onPress={() => setRangeVisible(true)} style={styles.date}>
-                    <Text style={[styles.dateText, { color: palette.accent }]}>{dateLabel}</Text>
-                  </Pressable>
-                ) : (
-                  <Text style={[styles.date, styles.dateText, { color: palette.text }]}>{dateLabel}</Text>
-                )}
-                {!customPeriod && arrow(1)}
-              </View>
-              <View style={styles.chartPanel} onLayout={event => setPanelTop(event.nativeEvent.layout.y)}>
-                {type === 'SUMMARY' ? (
-                  <PeriodSummary
-                    renderFilters={renderFilters}
-                    availableHeight={viewport - bottom - styles.content.paddingTop - panelTop
-                      - (groupFailed && !failed ? errorHeight : 0)}
-                    filtered={data.accountIds.length > 0}
-                    key={chartKey}
-                    size={chartSize}
-                    currency={data.currency}
-                    income={!loading && !failed && byType && !byType.income.conversionIncomplete ? byType.income.totalMinor : null}
-                    expenses={!loading && !failed && byType && !byType.expenses.conversionIncomplete ? byType.expenses.totalMinor : null}
-                    loading={loading || converting}
-                    failed={failed}
-                  />
-                ) : (
-                  <View style={styles.chart}>
-                    <CategoryChart
-                      selectionKey={chartKey}
-                      segments={segments}
-                      totalAmountMinor={totalMinor}
-                      label={type === 'EXPENSE' ? translations.entries.expenses : translations.entries.income}
-                      currencyCode={data.currency}
-                      textColor={palette.text}
-                      mutedColor={palette.muted}
-                      trackColor={palette.line}
-                      size={chartSize}
-                      available={available}
-                      loading={loading || converting}
-                    />
-                  </View>
-                )}
-                {type !== 'SUMMARY' && renderFilters(false)}
-                {groupFailed && !failed && <InfoMessage onLayout={event => setErrorHeight(event.nativeEvent.layout.height)}
-                  tone={offline ? 'info' : 'error'}>{translations.groups.summaryUnavailable}</InfoMessage>}
-                <View style={styles.groupSummaryAction}>
-                  <GroupSummaryButton hasSelectedGroups={hasSelectedGroups} disabled={!hasAvailableGroups} hidden={hideSourcesButton}
-                    onOpenSources={selection ? () => setSourcesVisible(true) : undefined} />
-                </View>
-              </View>
-            </View>
-          }
+          contentContainerStyle={[styles.content, pinned && { paddingTop: 0 }, { paddingBottom: bottom }]}
+          ListHeaderComponent={pinned ? undefined : dashboardHeader}
           ListEmptyComponent={loading || type === 'SUMMARY' ? undefined : (
             <InfoMessage tone={failed ? 'error' : 'info'}>
               {failed ? translations.entries.loadEntriesError : translations.periods.noEntriesInPeriod}
@@ -312,7 +326,8 @@ function AnalyticsScreen({ initialGroup }: { initialGroup?: number }) {
             );
           }}
         />
-        {!summary && showReturn && rows.length > 0 && <ChartReturnButton onPress={goUp} />}
+        </View>
+        {!summary && showReturn && rows.length > 0 && <ChartReturnButton pinned={pinned} onPress={goUp} />}
       </SafeAreaView>
       <PeriodSelector
         visible={rangeVisible}

@@ -1,3 +1,4 @@
+import { useDisplayPreferences } from '@/components/display-preferences';
 import { useThemeColors } from '@/hooks/use-theme-colors';
 import { Image } from 'expo-image';
 import * as SplashScreen from 'expo-splash-screen';
@@ -42,6 +43,7 @@ function ringPoint(degrees: number) {
 const AnimatedCircle = Animated.createAnimatedComponent(Circle);
 
 export function AnimatedSplashOverlay({ ready, progress, pandaIndex }: { ready: boolean; progress: number; pandaIndex: number }) {
+  const { settings: { plainBackground } } = useDisplayPreferences();
   const dark = useColorScheme() === 'dark';
   const colors = useThemeColors();
   const ringMaskId = `splash-ring-${useId().replace(/[^a-zA-Z0-9_-]/g, '')}`;
@@ -61,9 +63,10 @@ export function AnimatedSplashOverlay({ ready, progress, pandaIndex }: { ready: 
 
   useEffect(() => {
     if (shownAt !== null) return;
+    if (plainBackground) { showImage(); return; }
     const fallback = setTimeout(showImage, 600);
     return () => clearTimeout(fallback);
-  }, [shownAt, showImage]);
+  }, [shownAt, showImage, plainBackground]);
 
   useEffect(() => {
     if (shownAt === null) return;
@@ -103,7 +106,7 @@ export function AnimatedSplashOverlay({ ready, progress, pandaIndex }: { ready: 
 
   return (
     <Animated.View style={[styles.splashOverlay, { backgroundColor: colors.background }, fade]}>
-      <Image
+      {!plainBackground && <Image
         source={
           dark
             ? require('@/assets/images/bears-background-dark.png')
@@ -113,7 +116,7 @@ export function AnimatedSplashOverlay({ ready, progress, pandaIndex }: { ready: 
         contentFit="cover"
         onDisplay={showImage}
         onError={showImage}
-      />
+      />}
       <Svg
         style={StyleSheet.absoluteFill}
         width="100%"

@@ -1,3 +1,4 @@
+import { DisplayProvider } from '@/components/display-preferences';
 import { InfoMessage } from '@/components/info-message';
 import { PhotoProvider } from '@/components/groups/avatar-photos';
 import { PrivacyGate } from "@/components/budget-privacy";
@@ -25,9 +26,11 @@ export default function RootLayout() {
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>
       <LanguageProvider>
-        <PrivacyGate><BudgetAuthProvider>
-          <ProfileBudget />
-        </BudgetAuthProvider></PrivacyGate>
+        <DisplayProvider>
+          <PrivacyGate><BudgetAuthProvider>
+            <ProfileBudget />
+          </BudgetAuthProvider></PrivacyGate>
+        </DisplayProvider>
       </LanguageProvider>
     </GestureHandlerRootView>
   );

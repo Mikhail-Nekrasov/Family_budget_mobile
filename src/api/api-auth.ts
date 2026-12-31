@@ -297,10 +297,18 @@ export async function recover(step: 'code' | 'verify' | 'finish', body: Record<s
   return data;
 }
 
+export async function knownSettingsProfiles() {
+  const vault = await readVault();
+  const ids = new Set(Object.keys(vault.receipts ?? {}));
+  if (vault.active) ids.add(vault.active.user.userId);
+  return Promise.all([...ids].map(profileDatabaseName));
+}
+
 async function removeProfileData(name: string) {
   const id = /-user-(.+)\.db$/.exec(name)?.[1];
   if (!id || await profileDatabaseName(id) !== name) throw new Error('Unexpected profile database');
   const keys = new Set([
+    `settings.profile.${name}`,
     `shared-account-display.${id}`, `first-account-offered.${id}`,
     `group-summary.personal.${id}`, `pending-mail-language.${API_BASE_URL}.${id}`,
   ]);

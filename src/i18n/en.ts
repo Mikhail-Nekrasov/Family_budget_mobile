@@ -579,11 +579,26 @@ export const en = {
     now: 'Now'
   },
   settings: {
+    appearance: "Appearance",
+    appearanceStyle: "Background",
+    appearanceLayout: "Layout",
+    chartSectorOrder: "Chart sector order",
+    updatedAt: (time: string) => `updated at ${time}`,
+    sectorOrder: "Sector order",
+    listOrder: "List order",
+    amountDescending: "Amount, highest first",
+    amountAscending: "Amount, lowest first",
+    listTop: "Back to top of list",
+    plainBackground: "Solid background",
+    pinHomeChart: "Pin chart on Home",
+    pinAnalyticsChart: "Pin chart in Analytics",
     language: 'Language',
     primaryCurrency: 'Primary currency',
     loadPreferencesError: 'Could not load settings',
     savePreferencesError: 'Could not save settings',
     refreshFromServer: 'Refresh from server',
+    languageValue: 'English',
+    patternValue: 'pattern',
     languageName: 'English'
   },
   synchronization: {

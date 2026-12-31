@@ -1,7 +1,7 @@
 import { GroupInvitationsButton } from '@/components/groups/group-invitations-button';
 import { MenuButton } from '@/components/menu-button';
 import { useLanguage } from '@/hooks/use-language';
-import { useThemeColors } from '@/hooks/use-theme-colors';
+import { useHeaderColor, useThemeColors } from '@/hooks/use-theme-colors';
 import { Stack } from 'expo-router';
 
 export const unstable_settings = { anchor: 'index' };
@@ -9,11 +9,12 @@ export const unstable_settings = { anchor: 'index' };
 export default function GroupsLayout() {
   const { translations } = useLanguage();
   const colors = useThemeColors();
+  const header = useHeaderColor();
 
   return (
     <Stack screenOptions={{
       headerTintColor: colors.textPrimary,
-      headerStyle: { backgroundColor: colors.background },
+      headerStyle: { backgroundColor: header },
       headerBackButtonDisplayMode: 'minimal',
     }}>
       <Stack.Screen name="index" options={{

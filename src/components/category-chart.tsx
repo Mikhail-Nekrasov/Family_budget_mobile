@@ -1,3 +1,5 @@
+import { useDisplayPreferences } from '@/components/display-preferences';
+import { markerFraction, orderSectors, sectorHit, sectorBorder } from '@/utils/sector-geometry';
 import { chartBands } from '@/utils/chart-bands';
 import { useDelayedLoading } from '@/hooks/use-delayed-loading';
 import { useLanguage } from '@/hooks/use-language';
@@ -8,7 +10,7 @@ import {
   View,
   type GestureResponderEvent,
 } from 'react-native';
-import Svg, { Circle, Defs, G, Pattern } from 'react-native-svg';
+import Svg, { Circle, Defs, G, Path, Pattern } from 'react-native-svg';
 
 import { ChartCenter } from '@/components/chart-center';
 import { NEGATIVE_SECTOR_COLOR } from '@/constants/chart-colors';
@@ -39,7 +41,9 @@ type Props = {
 
 export const CategoryChart = memo(ChartContent);
 
-function ChartContent({ selectionKey, segments, label, currencyCode, textColor, mutedColor, trackColor, size = 240, available = true, loading = false, totalAmountMinor }: Props) {
+function ChartContent({ selectionKey, segments: source, label, currencyCode, textColor, mutedColor, trackColor, size = 240, available = true, loading = false, totalAmountMinor }: Props) {
+  const { settings } = useDisplayPreferences();
+  const segments = orderSectors(source, settings.sectorOrder, item => item.amountMinor);
   const showLoadingNotice = useDelayedLoading(loading);
   const { locale, translations } = useLanguage();
   const [selection, setSelection] = useState<{ key?: string; id: string | null }>({ key: selectionKey, id: null });
@@ -105,36 +109,17 @@ function ChartContent({ selectionKey, segments, label, currencyCode, textColor, 
     }
   }
 
-  function ringAmountAt(x: number, y: number): number | null {
-    if (Math.abs(Math.hypot(x, y) - radius) > ringWidth / 2) {
-      return null;
-    }
-
-    const fraction = (Math.atan2(y, x) / (2 * Math.PI) + 1.25) % 1;
-    return fraction * total;
-  }
-
   function handleRingPress({ nativeEvent }: GestureResponderEvent) {
     const x = nativeEvent.locationX * 200 / size - 100;
     const y = nativeEvent.locationY * 200 / size - 100;
-
-    if (selectedRange) {
-      const amount = ringAmountAt(x - shiftX, y - shiftY);
-
-      if (amount !== null && amount >= selectedRange.start && amount < selectedRange.end) {
-        selectSegment(null);
-        return;
-      }
-    }
-
-    const amount = ringAmountAt(x, y);
-    if (amount === null) return;
-
-    const range = sectorRanges.find(({ start, end }) => amount >= start && amount < end);
-    if (range) {
-      selectSegment(range === selectedRange ? null : range.segment.id);
-    }
+    const hit = sectorHit(sectorRanges.map(({ segment, start, end }) => ({
+      id: segment.id, start: start / total, fraction: (end - start) / total, radius, width: ringWidth,
+    })), x, y, size, selectedSegment?.id);
+    if (hit) selectSegment(hit === selectedSegment?.id ? null : hit);
+    else if (selectedSegment && Math.hypot(x, y) < radius - ringWidth / 2) selectSegment(null);
   }
+
+  const minimum = markerFraction(radius, size);
 
   return (
     <View style={[styles.container, { width: size, height: size }]}>
@@ -246,6 +231,29 @@ function ChartContent({ selectionKey, segments, label, currencyCode, textColor, 
                 originX={centerX}
                 originY={centerY}
               />
+            );
+          })}
+          {canSelect && sectorRanges.map(({ segment, start, end }) => {
+            const fraction = (end - start) / total;
+            const negative = segment.amountMinor < 0;
+            if (!negative && fraction >= minimum) return null;
+            const active = selectedSegment?.id === segment.id;
+            const from = start / total;
+            const span = Math.max(fraction, minimum);
+            const origin = from - (span - fraction) / 2;
+            const color = segment.color ?? `url(#${dotPatternId})`;
+            return (
+              <G key={`edge-${segment.id}`} opacity={!selectedSegment || active ? 1 : 0.45}
+                transform={`translate(${100 + (active ? shiftX : 0)} ${100 + (active ? shiftY : 0)})`}>
+                {fraction < minimum && (negative ? (
+                  <>
+                    <Path d={sectorBorder(origin, span, radius + ringWidth / 4, ringWidth / 2)} fill={NEGATIVE_SECTOR_COLOR} />
+                    <Path d={sectorBorder(origin, span, radius - ringWidth / 4, ringWidth / 2)} fill={color} />
+                  </>
+                ) : <Path d={sectorBorder(origin, span, radius, ringWidth)} fill={color} />)}
+                {negative && <Path d={sectorBorder(origin, span, radius, ringWidth)}
+                  fill="none" stroke={NEGATIVE_SECTOR_COLOR} strokeWidth={200 / Math.max(1, size)} strokeLinejoin="round" />}
+              </G>
             );
           })}
         </Svg>

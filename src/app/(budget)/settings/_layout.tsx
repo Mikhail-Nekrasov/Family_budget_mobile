@@ -1,4 +1,4 @@
-import { useThemeColors } from '@/hooks/use-theme-colors';
+import { useHeaderColor, useThemeColors } from '@/hooks/use-theme-colors';
 import { Stack } from 'expo-router';
 
 import { MenuButton } from '@/components/menu-button';
@@ -11,13 +11,14 @@ export const unstable_settings = {
 export default function SettingsLayout() {
   const { translations } = useLanguage();
   const colors = useThemeColors();
+  const header = useHeaderColor();
 
   return (
     <Stack
       screenOptions={{
         headerTintColor: colors.textPrimary,
         headerStyle: {
-          backgroundColor: colors.background,
+          backgroundColor: header,
         },
       }}
     >
@@ -51,6 +52,8 @@ export default function SettingsLayout() {
           headerBackButtonDisplayMode: 'minimal',
         }}
       />
+      <Stack.Screen name="appearance" options={{ title: translations.settings.appearance, headerBackButtonDisplayMode: 'minimal' }} />
+      <Stack.Screen name="sector-order" options={{ title: translations.settings.sectorOrder, headerBackButtonDisplayMode: 'minimal' }} />
       <Stack.Screen name="data" options={{ headerShown: false }} />
       <Stack.Screen name="account" options={{ headerShown:false, gestureEnabled:false }} />
       <Stack.Screen name="assign-owner" options={{ headerShown: false }} />

@@ -580,11 +580,26 @@ export const fr: Messages = {
     now: "Maintenant"
   },
   settings: {
+    appearance: "Apparence",
+    appearanceStyle: "Arrière-plan",
+    appearanceLayout: "Disposition",
+    chartSectorOrder: "Ordre des secteurs des graphiques",
+    updatedAt: (time: string) => `mis à jour à ${time}`,
+    sectorOrder: "Ordre des secteurs",
+    listOrder: "Ordre de la liste",
+    amountDescending: "Montant décroissant",
+    amountAscending: "Montant croissant",
+    listTop: "Début de la liste",
+    plainBackground: "Fond uni",
+    pinHomeChart: "Épingler le graphique sur l’accueil",
+    pinAnalyticsChart: "Épingler le graphique dans les analyses",
     language: "Langue",
     primaryCurrency: "Devise principale",
     loadPreferencesError: "Impossible de charger les réglages",
     savePreferencesError: "Impossible d’enregistrer les réglages",
     refreshFromServer: 'Actualiser depuis le serveur',
+    languageValue: 'français',
+    patternValue: 'motif',
     languageName: 'Français'
   },
   synchronization: {

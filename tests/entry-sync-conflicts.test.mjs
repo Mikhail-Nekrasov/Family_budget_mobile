@@ -1481,3 +1481,42 @@ test('leaving the profile while a batch is in flight keeps the queue for safe re
   assert.equal(await f.upload(), 'complete');
   assert.equal(f.pending(), 0);
 });
+
+test('display preferences share the existing revision, retry conflicts and skip older servers', async t => {
+  const { database } = await createFixture(t);
+  let supported = false;
+  let revision = 0;
+  let writes = 0;
+  let accepted = null;
+  const settings = {};
+  globalThis.testEntryFetch = (url, { method, body }) => {
+    assert.ok(url.endsWith('/api/budget-preferences'));
+    if (method === 'PUT') {
+      const request = JSON.parse(body);
+      assert.equal(request.revision, String(revision));
+      if (Object.hasOwn(request.settings, 'display:plainBackground')) {
+        assert.ok(supported);
+        if (++writes === 1) {
+          revision++;
+          settings['display:sectorOrder'] = 'amountAscending';
+          return Response.json({}, { status: 409 });
+        }
+      }
+      Object.assign(settings, request.settings);
+      revision++;
+    }
+    return Response.json({ revision: String(revision), settings, displaySupported: supported });
+  };
+  const prepare = async () => ({
+    patch: { 'display:plainBackground': true },
+    confirm: async value => { accepted = value; },
+  });
+  await syncBudgetPreferences(database, {}, prepare);
+  assert.equal(accepted, null);
+  assert.equal(writes, 0);
+  supported = true;
+  await syncBudgetPreferences(database, {}, prepare);
+  assert.equal(writes, 2);
+  assert.equal(accepted['display:plainBackground'], true);
+  assert.equal(accepted['display:sectorOrder'], 'amountAscending');
+});

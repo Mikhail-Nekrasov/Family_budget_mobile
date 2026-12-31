@@ -1,3 +1,4 @@
+import { useDisplayPreferences } from '@/components/display-preferences';
 import { InfoMessage } from '@/components/info-message';
 import { useOffline } from '@/hooks/use-offline';
 import { syncMessage } from '@/utils/message-tone';
@@ -26,6 +27,7 @@ export default function SettingsScreen() {
   const router = useRouter();
   const { busy, error, text, user, needsSignIn, reauthenticate } = useBudgetAuth();
   const { locale, translations } = useLanguage();
+  const { settings } = useDisplayPreferences();
   const sync = useBudgetSyncStatus();
   const statusText = translations.synchronization.status;
   const message = syncMessage(sync.phase, useOffline(), needsSignIn);
@@ -83,7 +85,7 @@ export default function SettingsScreen() {
                 { color: colors.textSecondary },
               ]}
             >
-              {translations.settings.languageName}
+              {translations.settings.languageValue}
             </Text>
 
             <Text
@@ -144,6 +146,16 @@ export default function SettingsScreen() {
             </Text>
           </Pressable>
 
+          <Pressable accessibilityRole="button" onPress={() => router.push('/settings/appearance')}
+            style={({ pressed }) => [styles.setting, {
+              backgroundColor: colors.surface, borderColor: colors.border, opacity: pressed ? 0.75 : 1,
+            }]}>
+            <Text style={[styles.label, { color: colors.textPrimary }]}>{translations.settings.appearance}</Text>
+            <Text style={[styles.value, { color: colors.textSecondary, maxWidth: '55%', textAlign: 'right' }]}>
+              {settings.plainBackground ? translations.settings.plainBackground.toLowerCase() : translations.settings.patternValue}
+            </Text>
+            <Text accessible={false} style={[styles.arrow, { color: colors.textSecondary }]}>›</Text>
+          </Pressable>
           {preferencesError && (
             <InfoMessage tone="error">
               {translations.settings.loadPreferencesError}
@@ -158,7 +170,7 @@ export default function SettingsScreen() {
               <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75} style={[styles.label, { color: colors.textPrimary }]}>{translations.synchronization.page.title}</Text>
               {sync.phase === 'synced' && (
                 <Text numberOfLines={1} adjustsFontSizeToFit style={[styles.value, { color: colors.textSecondary, maxWidth: '47%', flexShrink: 1 }]}>
-                  {syncLabel}{checkedAt ? ` ${checkedAt}` : ''}
+                  {checkedAt ? translations.settings.updatedAt(checkedAt) : statusText.synced}
                 </Text>
               )}
               {sync.conflicts.length > 0 && <Text style={[styles.value, { color: colors.textSecondary }]}>

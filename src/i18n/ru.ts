@@ -580,11 +580,26 @@ export const ru: Messages = {
     now: 'Сейчас'
   },
   settings: {
+    appearance: "Оформление",
+    appearanceStyle: "Внешний вид",
+    appearanceLayout: "Расположение элементов",
+    chartSectorOrder: "Порядок секторов на диаграммах",
+    updatedAt: (time: string) => `обновлено в ${time}`,
+    sectorOrder: "Порядок секторов",
+    listOrder: "По порядку списка",
+    amountDescending: "По убыванию суммы",
+    amountAscending: "По возрастанию суммы",
+    listTop: "К началу списка",
+    plainBackground: "Однотонный фон",
+    pinHomeChart: "Закрепить диаграмму на Главной",
+    pinAnalyticsChart: "Закрепить диаграмму в Аналитике",
     language: 'Язык',
     primaryCurrency: 'Основная валюта',
     loadPreferencesError: 'Не удалось загрузить настройки',
     savePreferencesError: 'Не удалось сохранить настройки',
     refreshFromServer: 'Обновить данные с сервера',
+    languageValue: 'русский',
+    patternValue: 'рисунок',
     languageName: 'Русский'
   },
   synchronization: {

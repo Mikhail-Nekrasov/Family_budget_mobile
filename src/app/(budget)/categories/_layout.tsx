@@ -1,4 +1,4 @@
-import { useThemeColors } from '@/hooks/use-theme-colors';
+import { useHeaderColor, useThemeColors } from '@/hooks/use-theme-colors';
 import { Stack } from 'expo-router';
 
 import { MenuButton } from '@/components/menu-button';
@@ -11,13 +11,14 @@ export const unstable_settings = {
 export default function CategoriesLayout() {
   const { translations } = useLanguage();
   const colors = useThemeColors();
+  const header = useHeaderColor();
 
   return (
     <Stack
       screenOptions={{
         headerTintColor: colors.textPrimary,
         headerStyle: {
-          backgroundColor: colors.background,
+          backgroundColor: header,
         },
       }}
     >
